@@ -725,12 +725,13 @@
 
     // opponents, left to right in play order from your left
     const opps = [];
+    const champs = st.phase === 'over' ? SK.winners(st) : []; // the game's winner(s) glow at the end
     for (let k = 1; k < n; k++) {
       const p = (me + k) % n;
       const turn = acting.indexOf(p) >= 0 && st.phase !== 'bid';
       const ghost = p === st.ghost;
       const d = Math.abs((k - 0.5) / (n - 1) - 0.5) * 2; // 0 across from you, 1 at your sides
-      opps.push(`<div class="tbl-seat seatbox ${turn ? 'is-turn' : ''} ${ghost ? 'ghost' : ''}" data-seat="${p}" style="--d2:${(d * d).toFixed(2)}">
+      opps.push(`<div class="tbl-seat seatbox ${turn ? 'is-turn' : ''} ${ghost ? 'ghost' : ''} ${champs.indexOf(p) >= 0 ? 'champ' : ''}" data-seat="${p}" style="--d2:${(d * d).toFixed(2)}">
         ${plateHTML(st, p, me)}
         <div class="held">${ghost ? `<div class="gpile" data-deck="${counts[p]}"></div>` : `<div class="ofan" data-fan="${counts[p]}"></div>`}</div>
         <div class="lay">${tricksHTML(st.won[p])}${bidTokenHTML(st, view, p, me)}</div>
@@ -772,7 +773,7 @@
           <button class="pad" data-act="pl-pad" aria-label="Score pad"><i></i></button>
         </div>
         <div class="actions-wrap">${studyLine}<div class="actions">${actions}</div></div>
-        <div class="mine seatbox ${meTurn ? 'is-turn' : ''}" data-seat="${me}">
+        <div class="mine seatbox ${meTurn ? 'is-turn' : ''} ${champs.indexOf(me) >= 0 ? 'champ' : ''}" data-seat="${me}">
           <div class="lay">${plateHTML(st, me, me)}${bidTokenHTML(st, view, me, me)}${tricksHTML(st.won[me])}</div>
           <div class="hand ${odds || (PLAY.hint && PLAY.hint.ev) || drawnNow.length ? 'badges' : ''}" data-n="${hand.length}"></div>
         </div>
@@ -1436,7 +1437,9 @@
     if (st.phase === 'over' && !PLAY.net) recordGame();
     // An open score pad follows the game instead of showing an old score.
     if (sheetOpen && sheetKind === 'pad' && tab === 'play') { const box = $('#sheet .padsheet'); if (box) box.innerHTML = playSideHTML(st); }
-    if (resultsDue()) setTimeout(showDueResults, 700);
+    // The game's last trick stays on the table a few seconds (winner's seat glowing) before the
+    // final results: the ending is a moment, not a cut (Catan lesson, 2026-11-25).
+    if (resultsDue()) setTimeout(showDueResults, st.phase === 'over' && !AUTO ? (S.speed === 'fast' ? 2300 : S.speed === 'slow' ? 6000 : 4500) : 700);
     schedule();
     prepareStudy();
   }
