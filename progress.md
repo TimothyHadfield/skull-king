@@ -127,6 +127,7 @@ BID_SCALE 1.15 chosen by tuning (medium mirror avg score: 0.7 → −21, 0.85 �
 - Medium bids from simulated expected tricks × 1.15; Hard = 40-sample determinized Monte Carlo with medium rollouts.
 - Cannonball implemented from the 2021 Rascal add-on text (see rules-check.md).
 - Online round results aren't paused; each player sees the results sheet when the round ends.
+- 2026-11-25 Catan-lessons pass (912e49c): the game's last trick stays 4.5 s (fast 2.3, slow 6; `?auto=1` keeps 0.7) with the winners' plates glowing gold (`.seatbox.champ`) before the final results sheet; measured 5.7 s phone / 4.5 s laptop in WebKit, no page scroll at 393×659 or 1280×720. Already fine: random first dealer, pace, own stats shown.
 - 6+ players: the side "This game" table shows 3-letter names (full name on hover) so all columns fit.
 - Score Tricks phase: Next is disabled until tricks add up to the hand size (fewer allowed with Kraken/Whale in play, or with 2 players since the ghost's tricks aren't entered).
 - Edge pass choices made without Tim (2026-10-20): 10-card hand in two rows on phone (front row's odds badge moves to the card's bottom); scorekeeper rows at ≤360 px wrap to two lines (name above) and the Bids/Tricks switch narrows; Hint button says "Thinking…" while it works.
