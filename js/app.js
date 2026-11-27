@@ -790,6 +790,7 @@
   // The size depends only on the screen and the player count, so it never jumps
   // while a trick fills up. Two shapes are tried: your card below the others
   // ('stack', tall felt) or in a gap in the middle of their row ('row', short felt).
+  const READABLE_TW = 54; // a card this wide prints its corner number/letter at 12 px or more
   function fitTrick(v, st, me) {
     const mid = v.querySelector('.mid'), trick = v.querySelector('.trick');
     if (!mid || !trick || !st) return;
@@ -800,7 +801,7 @@
     const msg = mid.querySelector('.msg');
     const mr = msg && msg.getBoundingClientRect();
     const msgInside = mr && mr.height && mr.top < M.top + M.height / 2 && !mid.classList.contains('bidding');
-    const top0 = (msgInside ? Math.max(parseFloat(cs.getPropertyValue('--msgh')) || 42, mr.bottom - M.top + 9) : 2) + 2;
+    const top0 = (msgInside ? Math.max(parseFloat(cs.getPropertyValue('--msgh')) || 42, mr.bottom - M.top + 4) : 2) + 2;
     const obst = Array.from(mid.querySelectorAll('.deckspot, .pad')).map(e => e.getBoundingClientRect()).filter(r => r.width)
       .map(r => ({ l: r.left - M.left - 6, r: r.right - M.left + 6, t: r.top - M.top - 6, b: r.bottom - M.top + 6 }));
     const seatX = [];
@@ -814,12 +815,14 @@
     const fitMode = mode => { for (let tw = maxTw; tw >= 30; tw -= 2) { const L = place(mode, tw); if (L) return L; } return null; };
     // 'stack' keeps every card right under its player's seat: use it unless the felt is
     // so short that only the row shape keeps the cards readable.
+    // (fit pass 2026-11-27) also when stacking leaves the cards too small to read their corner (a short
+    // phone with 6-8 players: 37 px cards), take the row if it gives bigger cards
     let best = fitMode('stack');
-    const alt = k >= 2 && !best ? fitMode('row') : null;
-    if (alt && (!best || alt.tw > best.tw * 1.25)) best = alt;
+    const alt = k >= 2 && (!best || best.tw < READABLE_TW) ? fitMode('row') : null;
+    if (alt && (!best || alt.tw > best.tw * 1.25 || (best.tw < READABLE_TW && alt.tw > best.tw))) best = alt;
     function place(mode, tw) {
       const h = tw * 1.4, drop = Math.min(h * 0.2, 14);
-      const meTop = mode === 'stack' ? top0 + h * 0.32 : top0 + drop; // their corner indexes stay above it
+      const meTop = mode === 'stack' ? top0 + h * 0.29 : top0 + drop; // their corner indexes (top 26%) stay above it
       if (meTop + h > M.height - 2 || top0 + drop + h > M.height - 2) return null;
       // the x range the row may use, away from the deck and pad where they sit level with it
       let lo = tw / 2 + 14, hi = M.width - tw / 2 - 14;
@@ -909,7 +912,8 @@
     const handEl = v.querySelector('.hand');
     // small cards (short screens) may spread wider than 0.6 of a card so each keeps a tap strip
     const hcw = handEl ? parseFloat(getComputedStyle(handEl).getPropertyValue('--card-w')) || 76 : 76;
-    const fanOpts = { pick: false, lift: 16, spread: clamp((MIN_TAP + 2) / hcw, 0.6, 0.94), arc: 0.8, maxRot: 12 };
+    const lift = handEl ? parseFloat(getComputedStyle(handEl).getPropertyValue('--hlift')) : NaN; // room kept for a lifted card
+    const fanOpts = { pick: false, lift: lift >= 0 ? lift : 16, spread: clamp((MIN_TAP + 2) / hcw, 0.6, 0.94), arc: 0.8, maxRot: 12 };
     // A big hand on a narrow screen is held as two overlapping fans (back row
     // shows its top edge), so every card keeps a strip wide enough to tap.
     const rows = handRows(handEl, handCards.length, fanOpts);

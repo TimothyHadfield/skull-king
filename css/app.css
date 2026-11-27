@@ -196,11 +196,13 @@ select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .grid-table td.cur { background: rgba(240,179,84,.08); }
 .grid-table .bt { color: var(--muted); font-size: 11px; margin-right: 4px; }
 .rt-wrap { overflow-x: auto; max-width: 100%; }
+.rt-wrap .grid-table th, .rt-wrap .grid-table td { padding: 6px 4px; } /* 4 players: the last column fit (was 6-10 px off the panel) */
 /* 6+ players: bid/won sits above the points in each cell so every column fits without scrolling */
 .rt-wrap.many .grid-table, .grid-table.stack { font-size: 12px; }
 .rt-wrap.many .grid-table th, .rt-wrap.many .grid-table td, .grid-table.stack th, .grid-table.stack td { padding: 3px 2px; }
 .rt-wrap.many .grid-table td .bt, .grid-table.stack td .bt { display: block; margin: 0; font-size: 11.5px; line-height: 1.2; }
 .grid-table.stack td:first-child .bt { display: none; }
+@media (max-width: 360px) { .rt-wrap.many .grid-table th, .rt-wrap.many .grid-table td { padding: 3px 1px; } } /* 8 players at 320 px */
 @media (max-width: 360px) { .grid-table.stack { font-size: 11.5px; } .grid-table.stack thead th { font-size: 11px; max-width: 32px; } .grid-table.stack th, .grid-table.stack td { padding: 3px 1px; } }
 .setup-list { display: flex; flex-direction: column; gap: 8px; }
 .setup-row { display: flex; gap: 8px; align-items: center; }
@@ -296,13 +298,13 @@ select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .won .wn { position: absolute; inset: 0 0 0 2px; z-index: 1; display: grid; place-items: center; font: 800 12px/1 system-ui, sans-serif; color: #fff;
   text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 1px #000; font-variant-numeric: tabular-nums; pointer-events: none; }
 .won[data-won="0"] { display: none; }
-.bidtok { --tok-size: 24px; position: relative; font-size: calc(var(--tok-size) * .5); }
+.bidtok { --tok-size: 24px; position: relative; font-size: max(12px, calc(var(--tok-size) * .5)); }
 .bidtok.nobid { color: transparent; opacity: .55; }
 .bidtok .cb { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #777, #111 70%); box-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .table.many .opps .tbl-plate { flex-direction: column; gap: 0; padding: 1px 4px; font-size: 10.5px; line-height: 13px; }
 .table.many .opps .tbl-plate { align-items: stretch; text-align: center; }
 .table.many .opps .tbl-plate .dot { display: none; }
-.table.many .opps .tbl-plate .num { margin: 0; }
+.table.many .opps .tbl-plate .num { margin: 0; font-size: 12px; line-height: 14px; } /* scores stay 12 px with 6-8 players */
 .table.many { --bw: 14px; --mw: 13px; --tw: 44px; }
 .table.many .opps .bidtok { --tok-size: 24px; }
 .table.many .opps .lay { gap: 6px; }
@@ -368,6 +370,7 @@ select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   #v-play { padding: 14px 20px; }
   .pl { grid-template-columns: minmax(0, 1fr) 290px; column-gap: 18px; --msgh: 56px; --tw: 92px; --hw: 100px; --bw: 34px; --mw: 16px; }
   .table.many { --bw: 20px; --mw: 13px; --tw: 70px; }
+  .pl:has(.table.many) { grid-template-columns: minmax(0, 1fr) 340px; } /* 6-8 players: every column of "This game" fits, no sideways scroll */
   .table { grid-column: 1; border-radius: 26px; }
   .pl-side { display: flex; flex-direction: column; gap: 12px; grid-column: 2; min-height: 0; }
   .opps.tbl-seats { padding: 12px 18px 0; }
@@ -397,8 +400,26 @@ select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .deckspot { bottom: auto; top: 4px; left: 8px; }
   .pad { bottom: auto; top: 4px; right: 8px; }
 }
+/* fit pass (2026-11-27): a small phone upright (iPhone SE) with a big hand left the trick only ~65 px of
+   felt (37 px cards, unreadable corners). Trim the spare room round the hand and actions so the trick gets it. */
+@media (max-height: 600px) and (max-width: 899px) and (orientation: portrait) {
+  .pl { --msgh: 34px; }
+  .hand.two .hrow.front { margin-top: calc(16px - var(--hw) * 1.4); } /* back row still shows a 36 px strip with its corner */
+  .mine { padding-bottom: 4px; }
+  .actions { min-height: 38px; }
+  .table.many .opps .tbl-seat { gap: 2px; }
+  .table.many { --bw: 11px; } /* opponents' held backs a little smaller */
+}
+/* 7-8 players on a narrow phone: tighter plates so each name keeps 5+ letters */
+@media (max-width: 360px) {
+  .table.many .opps.tbl-seats { gap: 2px; padding-left: 4px; padding-right: 4px; }
+  .table.many .opps .tbl-plate { padding: 1px 2px; }
+}
 @media (max-height: 460px) and (max-width: 899px) {
-  .pl { --tw: 36px; --hw: 46px; }
+  /* fit pass: 52 px hand cards keep two-digit corners at 12 px; less lift room pays for the height */
+  .pl { --tw: 36px; --hw: 52px; }
+  .hand { --hlift: 8px; }
+  .hand.tbl-fan, .hand .tbl-fan { --lift: 16px !important; } /* a lifted card still rises 16 px (into the badge room above) */
   .held { min-height: 0; }
   .opps.tbl-seats { padding-top: 4px; }
   .lay { min-height: 20px; }
