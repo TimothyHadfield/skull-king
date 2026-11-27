@@ -1,5 +1,11 @@
 # Skull King: chat log
 
+## 2026-11-27: fit pass (builder agent)
+- **Asked** (Tim, all games): "making sure the user can actually see the full screen and everything"; spacing/sizing only, no restyle.
+- **Found** (new `tests/fit-ui.mjs`, crowded 8/6-player round-10 states + bid picker + early 4p at 393x659/320x568/659x393 WebKit, 1280x800/1440x900 Chromium; 181 failures on the old code): SE-upright trick cards 37 px (corner index 7 px); sideways hand two-digit corners 10.7 px; 6-8-player opponents' scores 10.5 px; bid numbers 11 px on short screens; "This game" table hid its last column (laptop 8p, 4p, phone pad sheet).
+- **Built**: short-portrait trims (back hand row strip 46→36 px, actions 44→38, smaller opponent backs, message gap) + `fitTrick` takes the row shape when stacking leaves cards under 54 px; sideways `--hw` 52 with less lift room (lift still 16 px); `.num`/bid fonts ≥12; table cell padding; laptop side panel 340 px with 6+ players. Assets ?v=20, data-version 20. Commit ae8d88c.
+- **Verified**: fit-ui 1900/1900, all 6 suites green, pwa-check 18/18. After shots in the manager scratchpad `sk-fit/after/`.
+
 ## 2026-10-28: wave 3 kit sweep (builder b3)
 - Kits game-coach 1.2.0 (offer `place:'auto'`, avoid Deal) + game-pwa 1.4.0, assets ?v=17. Verified: all 6 suites green, pwa-check 18/18, offer clear of tab bar and Deal at 393x659/320x568/659x393 (WebKit, fresh storage), select already themed. Commit 053925d, live.
 - Then settings at 320: the panel was 301 px in a 288 px scroller (right edge clipped, sideways scroll). Fix: `.set` grid `minmax(0,1fr)` + `.set-row select { overflow:hidden }` (WebKit let the long option text widen the row). After: nothing in Settings wider than its box at 320; laptop still 2 columns. app.css ?v=18, data-version 18. Commit cf44999, live. Seen, not fixed: the "Volume" label is squeezed under its slider at 320 (fx panel).
