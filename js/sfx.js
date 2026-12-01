@@ -295,7 +295,7 @@
   function illegal(el) {
     const F = fx(); if (!F) return;
     play('error');
-    if (F.settings.animations && el) { stats.anims++; F.shake(el); }
+    if (F.settings.animations && el) { stats.anims++; F.shake(el.firstElementChild || el); } // the fan places the card by its own transform, which shake would replace
   }
 
   defineSounds();

@@ -93,6 +93,7 @@ BID_SCALE 1.15 chosen by tuning (medium mirror avg score: 0.7 → −21, 0.85 �
 - From the common brief: real-table companion first; odds at the point of decision; computers with measured strength; study mode; dark phone-first look on the Hub tokens; $0; no copyrighted art or rule text.
 
 ## Traps
+- **FX.shake replaces an element's `transform` (2026-12-01):** the hand fan places cards by transform, so tapping an unplayable card threw it to the left edge for 0.4 s. `SFX.illegal` now shakes the face inside. My stats kit 1.1.1 copied.
 - 2026-12-01: the trick log said "You wins"; `logTrick` in js/app.js now says "You win".
 - **Kits re-copied 2026-10-28 (wave 3 sweep):** game-coach 1.2.0 (the first-visit offer uses `place:'auto'` + `avoid` the Deal button) and game-pwa 1.4.0; assets ?v=17 (app.css ?v=18), data-version 18. Settings `.set` grid needs `minmax(0,1fr)` and `.set-row select` `overflow:hidden`, or the panel scrolls sideways at 320 px. Copies stay byte-identical to `../_coach` / `../_pwa`.
 - **online.js cache stamp (2026-10-27):** every import of `js/online.js` uses `?v=a3d0418b`, the `_online` content stamp. After a re-copy: put the new stamp from `node ../_online/tools/stamp.mjs` there, bump the importing file's `?v=` (and pwa.js `data-version`), then `node ../_online/tools/stamp.mjs --check .` must say OK.
