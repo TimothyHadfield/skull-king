@@ -1294,7 +1294,7 @@
     if (!lt || (prev.lastTrick && prev.tricksDone === st.tricksDone && prev.round === st.round)) return;
     const nm = p => (p === PLAY.me ? 'You' : st.players[p].name);
     const cards = lt.plays.map(pl => `${esc(nm(pl.p))} ${esc(shortName(pl.id))}`).join(', ');
-    const res = lt.winner == null ? (lt.how === 'kraken' ? 'Kraken: nobody' : 'Whale: discarded') : `<b>${esc(nm(lt.winner))}</b> wins${lt.bonus && lt.winner !== st.ghost ? ' +' + lt.bonus : ''}`;
+    const res = lt.winner == null ? (lt.how === 'kraken' ? 'Kraken: nobody' : 'Whale: discarded') : `<b>${esc(nm(lt.winner))}</b> ${nm(lt.winner) === 'You' ? 'win' : 'wins'}${lt.bonus && lt.winner !== st.ghost ? ' +' + lt.bonus : ''}`;
     if (!PLAY.log) PLAY.log = [];
     PLAY.log.push(`${res} · ${cards}`);
     if (PLAY.log.length > 60) PLAY.log.shift();
