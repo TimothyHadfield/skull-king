@@ -109,5 +109,77 @@ test('easy sometimes fires, sometimes not (not predictable)', () => {
   assert.ok(on > 10 && on < 120, 'easy cannon ' + on + '/200');
 });
 
+// Hard's fast round simulator must follow exactly the same rules as the engine:
+// random legal rounds (all sea monsters and Loot, 3-6 players) through both.
+test('fast simulator matches the engine trick by trick (won, bonus, next leader, round score)', () => {
+  const r = mulberry(31);
+  let tricks = 0;
+  for (let g = 0; g < 160; g++) {
+    const n = 3 + (g % 4);
+    const opts = g % 2 ? { kraken: true, whale: true, loot: true } : {};
+    let st = SK.newGame({ players: Array.from({ length: n }, () => ({})), seed: 1000 + g, opts, schedule: 'standard', scoring: g % 3 ? 'sk' : 'rascal' });
+    for (let k = 0; k < 2 + (g % 7); k++) { // jump to a later round now and then
+      for (const p of SK.whoActs(st)) st = SK.apply(st, { type: 'bid', seat: p, bid: 0 });
+      while (st.phase === 'play') { const p = st.turn; const id = SK.legalFrom(st.hands[p], st.trick)[0]; st = SK.apply(st, { type: 'play', seat: p, card: id, as: 'esc' }); }
+      if (st.phase !== 'roundEnd') break;
+      st = SK.apply(st, { type: 'next' });
+    }
+    if (st.phase !== 'bid') continue;
+    for (const p of SK.whoActs(st)) st = SK.apply(st, { type: 'bid', seat: p, bid: Math.floor(r() * (st.cards + 1)) });
+    const S = new AI.Sim();
+    AI.simLoad(S, st, st.hands);
+    while (st.phase === 'play') {
+      const p = st.turn;
+      const legal = SK.legalFrom(st.hands[p], st.trick);
+      const id = legal[Math.floor(r() * legal.length)];
+      const as = r() < 0.5 ? 'pir' : 'esc';
+      st = SK.apply(st, { type: 'play', seat: p, card: id, as });
+      AI.simAdd(S, p, id, SK.CARDS[id].k === 'tig' ? (as === 'esc' ? 2 : 1) : 0);
+      if (st.trick.length === 0) {
+        tricks++;
+        for (let q = 0; q < n; q++) {
+          assert.strictEqual(S.won[q], st.won[q], `game ${g} trick ${st.tricksDone} won[${q}]`);
+          assert.strictEqual(S.bonus[q], st.bonus[q], `game ${g} trick ${st.tricksDone} bonus[${q}]`);
+        }
+        if (st.phase === 'play') assert.strictEqual(S.turn, st.turn, `game ${g} next leader`);
+      }
+    }
+    const res = st.history[st.history.length - 1].results;
+    for (let q = 0; q < n; q++) assert.strictEqual(AI.simScoreF(S, q), res[q].pts, `game ${g} score[${q}]`);
+  }
+  assert.ok(tricks > 400, 'tricks compared ' + tricks);
+});
+
+// Fair play: the computer may not use cards it can't see. Swapping two other
+// players' hands (same sizes) must not change any level's decision.
+test('no level peeks: swapping hidden hands never changes a bid or a play', () => {
+  let checked = 0;
+  for (let g = 0; g < 12; g++) {
+    let st = SK.newGame({ players: [{}, {}, {}, {}], seed: 500 + g, schedule: 'swift' });
+    for (let k = 0; k < g % 4; k++) {
+      for (const p of SK.whoActs(st)) st = SK.apply(st, { type: 'bid', seat: p, bid: 0 });
+      while (st.phase === 'play') { const p = st.turn; st = SK.apply(st, { type: 'play', seat: p, card: SK.legalFrom(st.hands[p], st.trick)[0], as: 'esc' }); }
+      st = SK.apply(st, { type: 'next' });
+    }
+    const same = (s, level) => {
+      const p = SK.whoActs(s)[0];
+      const o = [0, 1, 2, 3].filter(q => q !== p && s.hands[q].length === s.hands[(p + 1) % 4].length).slice(0, 2);
+      if (o.length < 2) return;
+      const t = JSON.parse(JSON.stringify(s)); // same view for seat p, different hidden cards
+      t.hands[o[0]] = s.hands[o[1]].slice(); t.hands[o[1]] = s.hands[o[0]].slice(); t.undealt.reverse();
+      const a = AI.act(SK.view(s, p), p, level, mulberry(77)), b = AI.act(SK.view(t, p), p, level, mulberry(77));
+      assert.deepStrictEqual(b, a, `game ${g} ${s.phase} ${level}`);
+      checked++;
+    };
+    for (const level of ['easy', 'medium', 'hard']) same(st, level);
+    for (const p of SK.whoActs(st)) st = SK.apply(st, { type: 'bid', seat: p, bid: 1 });
+    for (let k = 0; k < 2 && st.phase === 'play'; k++) {
+      for (const level of ['easy', 'medium', 'hard']) same(st, level);
+      const p = st.turn; st = SK.apply(st, { type: 'play', seat: p, card: SK.legalFrom(st.hands[p], st.trick)[0], as: 'pir' });
+    }
+  }
+  assert.ok(checked > 60, 'decisions checked ' + checked);
+});
+
 console.log(`ai: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

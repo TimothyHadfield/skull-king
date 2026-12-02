@@ -284,34 +284,9 @@
     return sim;
   }
 
-  // Average round score of each option for seat `me` (hard player, hints, study).
-  function evaluatePlays(st, me, samples, rand) {
-    rand = rand || Math.random;
-    const legal = legalFrom(st.hands[me], st.trick);
-    const opts = optionsFor(legal);
-    for (const o of opts) { o.sum = 0; o.n = 0; }
-    if (opts.length > 1) {
-      for (let s = 0; s < samples; s++) {
-        const hands = determinize(st, me, rand);
-        for (const o of opts) {
-          const sim = simFromState(st, hands);
-          simPlay(sim, me, o.id, o.as);
-          rollout(sim, rand);
-          o.sum += simScore(sim, me); o.n++;
-        }
-      }
-    }
-    for (const o of opts) o.ev = o.n ? o.sum / o.n : 0;
-    opts.sort((a, b) => b.ev - a.ev);
-    return opts;
-  }
-
-  /* Monte Carlo bid study for a hand.
-   * spec: {hand, players (2-8, people at the table), before (how many play before
-   *        you on the first trick), opts, scoring, ghost (2 players), samples, rand}
-   * Returns per bid: hit chance, average points, trick distribution; plus best.
-   * Run it in chunks by passing `acc` back in. */
-  function bidStudy(spec, acc) {
+  // The bid study as Medium knows it (slow simulator, Medium's own play). Medium
+  // still uses it to choose Cannonball; everything else uses bidStudy below.
+  function bidStudyClassic(spec, acc) {
     const rand = spec.rand || Math.random;
     const humans = spec.players;
     const ghost = humans === 2 && spec.ghost !== false ? 2 : -1;
@@ -371,6 +346,583 @@
     return k;
   }
 
+  // ============================================================ fast core
+  // Everything below this line down to "players" is the Hard computer's engine
+  // (also used for the bid advisor, hints and study). It is a second, much
+  // faster round simulator (typed arrays, bit masks, no allocation per card)
+  // with the same rules as engine.js: tests/ai.test.js plays random rounds
+  // through both and compares every trick.
+  const NC = CARDS.length, HS = 16, MAXP = 9;
+  const KN = 0, KE = 1, KP = 2, KT = 3, KK = 4, KM = 5, KR = 6, KW = 7, KL = 8;
+  const KCODE = { num: KN, esc: KE, pir: KP, tig: KT, sk: KK, mer: KM, kra: KR, wha: KW, loot: KL };
+  // special-card groups for counting: 0 Skull King, 1 mermaid, 2 pirate/Tigress, 3 Kraken, 4 Whale, 5 escape/loot
+  const KCAT = [255, 5, 2, 2, 0, 1, 3, 4, 5];
+  const CK = new Uint8Array(NC), CSU = new Int8Array(NC), CRK = new Uint8Array(NC), CCAT = new Uint8Array(NC), CBIT = new Uint16Array(NC);
+  for (let id = 0; id < NC; id++) {
+    const c = CARDS[id];
+    CK[id] = KCODE[c.k]; CSU[id] = c.s; CRK[id] = c.r; CCAT[id] = KCAT[CK[id]];
+    CBIT[id] = c.k === 'num' ? 1 << (c.r - 1) : 0;
+  }
+  const POP = new Uint8Array(1 << 14);
+  for (let i = 1; i < POP.length; i++) POP[i] = POP[i >> 1] + (i & 1);
+  // log(x!) at half steps (index 2x), for the no-beater chance with half cards
+  const LG = new Float64Array(2 * 90);
+  (function () {
+    const g = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+    function lgamma(x) { // log Gamma(x), x > 0 (Lanczos)
+      let y = x, tmp = x + 5.5; tmp -= (x + 0.5) * Math.log(tmp);
+      let ser = 1.000000000190015;
+      for (let j = 0; j < 6; j++) ser += g[j] / ++y;
+      return -tmp + Math.log(2.5066282746310005 * ser / x);
+    }
+    for (let i = 0; i < LG.length; i++) LG[i] = lgamma(i / 2 + 1);
+  })();
+  // Same quantity as noneOf(U, B, H), for B and H in half steps.
+  function noneOfF(U, B, H) {
+    if (H <= 0) return 1;
+    if (H > U) H = U;
+    const t = U - B - H;
+    if (t < 0) return 0;
+    return Math.exp(LG[Math.round(2 * (U - B))] - LG[Math.round(2 * t)] - LG[2 * U] + LG[Math.round(2 * (U - H))]);
+  }
+
+  function Sim() {
+    this.n = 0; this.cards = 0; this.ghost = -1; this.roundLeader = 0; this.rascal = false;
+    this.hand = new Uint8Array(MAXP * HS); this.hl = new Uint8Array(MAXP);
+    this.pm = new Uint16Array(MAXP * 4); this.ps = new Uint8Array(MAXP * 6); // what each hand holds
+    this.rm = new Uint16Array(4); this.rs = new Int16Array(6); this.U = 0;    // every card not played yet
+    this.bids = new Int8Array(MAXP); this.won = new Uint8Array(MAXP); this.bonus = new Int16Array(MAXP);
+    this.bets = new Int16Array(MAXP); this.cannon = new Uint8Array(MAXP);
+    this.al = new Uint8Array(32); this.alN = 0;
+    this.tp = new Uint8Array(MAXP); this.tid = new Uint8Array(MAXP); this.tas = new Uint8Array(MAXP); this.tl = 0;
+    this.order = new Uint8Array(MAXP); this.turn = 0; this.tricksDone = 0;
+    // the trick so far, summed up: who holds each kind of winner
+    this.sKing = -1; this.sMer = -1; this.sPir = -1; this.sMers = 0; this.sPirs = 0;
+    this.sLegal = -2; this.sRes = -1; this.sBestB = -1; this.sBestL = -1; this.sBestAny = -1;
+    this.sKr = -1; this.sWh = -1; this.sB14 = 0;
+  }
+  function simCopy(d, s) {
+    d.n = s.n; d.cards = s.cards; d.ghost = s.ghost; d.roundLeader = s.roundLeader; d.rascal = s.rascal;
+    d.hand.set(s.hand); d.hl.set(s.hl); d.pm.set(s.pm); d.ps.set(s.ps); d.rm.set(s.rm); d.rs.set(s.rs); d.U = s.U;
+    d.bids.set(s.bids); d.won.set(s.won); d.bonus.set(s.bonus); d.bets.set(s.bets); d.cannon.set(s.cannon);
+    d.al.set(s.al); d.alN = s.alN;
+    d.tp.set(s.tp); d.tid.set(s.tid); d.tas.set(s.tas); d.tl = s.tl;
+    d.order.set(s.order); d.turn = s.turn; d.tricksDone = s.tricksDone;
+    d.sKing = s.sKing; d.sMer = s.sMer; d.sPir = s.sPir; d.sMers = s.sMers; d.sPirs = s.sPirs;
+    d.sLegal = s.sLegal; d.sRes = s.sRes; d.sBestB = s.sBestB; d.sBestL = s.sBestL; d.sBestAny = s.sBestAny;
+    d.sKr = s.sKr; d.sWh = s.sWh; d.sB14 = s.sB14;
+  }
+  function sumReset(S) {
+    S.tl = 0; S.sKing = -1; S.sMer = -1; S.sPir = -1; S.sMers = 0; S.sPirs = 0;
+    S.sLegal = -2; S.sRes = -1; S.sBestB = -1; S.sBestL = -1; S.sBestAny = -1; S.sKr = -1; S.sWh = -1; S.sB14 = 0;
+  }
+  // Card `id` (Tigress: as 1 pirate, 2 escape) lands as play number i of the trick.
+  function sumAdd(S, i, id, as) {
+    let k = CK[id];
+    if (k === KT) k = as === 2 ? KE : KP;
+    switch (k) {
+      case KN: {
+        const s = CSU[id], r = CRK[id];
+        if (S.sLegal === -2) S.sLegal = s;
+        if (S.sRes < 0) S.sRes = s;
+        if (s === 0) { if (S.sBestB < 0 || r > CRK[S.tid[S.sBestB]]) S.sBestB = i; }
+        else if (s === S.sRes) { if (S.sBestL < 0 || r > CRK[S.tid[S.sBestL]]) S.sBestL = i; }
+        if (S.sBestAny < 0 || r > CRK[S.tid[S.sBestAny]]) S.sBestAny = i;
+        if (r === 14) S.sB14 += s === 0 ? 20 : 10;
+        return;
+      }
+      case KE: case KL: return;
+      case KP: S.sPirs++; if (S.sPir < 0) S.sPir = i; break;
+      case KK: S.sKing = i; break;
+      case KM: S.sMers++; if (S.sMer < 0) S.sMer = i; break;
+      case KR: S.sKr = i; break;
+      default: S.sWh = i;
+    }
+    if (S.sLegal === -2) S.sLegal = -1; // a character or sea monster first: no suit to follow
+  }
+  // Result of the trick so far (len plays): R_w winner seat or -1, R_wi its play,
+  // R_how, R_bonus, R_next (who leads next).
+  const HOW_E = 0, HOW_S = 1, HOW_T = 2, HOW_M = 3, HOW_P = 4, HOW_K = 5, HOW_MK = 6, HOW_WH = 7, HOW_KR = 8;
+  let R_w = -1, R_wi = -1, R_how = 0, R_bonus = 0, R_next = 0;
+  function normalWin(S, removed) { // index of the winning play, ignoring Kraken/Whale
+    if (S.sKing >= 0 && S.sMer >= 0) { R_how = HOW_MK; R_bonus = 40; return S.sMer; }
+    if (S.sKing >= 0) { R_how = HOW_K; R_bonus = 30 * S.sPirs; return S.sKing; }
+    if (S.sPir >= 0) { R_how = HOW_P; R_bonus = 20 * S.sMers; return S.sPir; }
+    R_bonus = 0;
+    if (S.sMer >= 0) { R_how = HOW_M; return S.sMer; }
+    if (S.sBestB >= 0) { R_how = HOW_T; return S.sBestB; }
+    if (S.sBestL >= 0) { R_how = HOW_S; return S.sBestL; }
+    R_how = HOW_E; return removed === 0 ? 1 : 0;
+  }
+  function resolveF(S, len) {
+    const kr = S.sKr, wh = S.sWh;
+    if (kr < 0 && wh < 0) {
+      R_wi = normalWin(S, -1); R_w = S.tp[R_wi]; R_next = R_w; R_bonus += S.sB14; return;
+    }
+    if (kr > wh) { // Kraken in force: nobody takes it
+      R_next = len === 1 ? S.tp[kr] : S.tp[normalWin(S, kr)];
+      R_w = -1; R_wi = -1; R_how = HOW_KR; R_bonus = 0; return;
+    }
+    if (S.sBestAny >= 0) { R_wi = S.sBestAny; R_w = S.tp[R_wi]; R_next = R_w; R_how = HOW_WH; R_bonus = S.sB14; return; }
+    R_next = len === 1 ? S.tp[wh] : S.tp[normalWin(S, wh)];
+    R_w = -1; R_wi = -1; R_how = HOW_WH; R_bonus = 0;
+  }
+  function setOrder(S, leader) {
+    if (S.ghost < 0) { for (let i = 0; i < S.n; i++) S.order[i] = (leader + i) % S.n; }
+    else if (leader === S.ghost) { S.order[0] = S.ghost; S.order[1] = S.roundLeader; S.order[2] = 1 - S.roundLeader; }
+    else { S.order[0] = leader; S.order[1] = S.ghost; S.order[2] = 1 - leader; }
+    S.turn = S.order[0];
+  }
+  // Seat p plays card id. Finishes the trick when it is the last card.
+  function simAdd(S, p, id, as) {
+    const base = p * HS;
+    let L = S.hl[p] - 1;
+    if (p !== S.ghost) { // the ghost's pile is played from the end
+      let i = L; while (i > 0 && S.hand[base + i] !== id) i--;
+      S.hand[base + i] = S.hand[base + L];
+    }
+    S.hl[p] = L;
+    if (CK[id] === KN) { S.pm[p * 4 + CSU[id]] &= ~CBIT[id]; S.rm[CSU[id]] &= ~CBIT[id]; }
+    else { S.ps[p * 6 + CCAT[id]]--; S.rs[CCAT[id]]--; }
+    S.U--;
+    const i = S.tl;
+    S.tp[i] = p; S.tid[i] = id; S.tas[i] = as; S.tl = i + 1;
+    sumAdd(S, i, id, as);
+    if (S.tl < S.n) { S.turn = S.order[S.tl]; return; }
+    resolveF(S, S.tl);
+    const w = R_w;
+    if (w >= 0) {
+      S.won[w]++;
+      if (w !== S.ghost) {
+        S.bonus[w] += R_bonus;
+        for (let j = 0; j < S.n; j++) {
+          if (CK[S.tid[j]] === KL && S.tp[j] !== w && S.alN < 16) { S.al[2 * S.alN] = S.tp[j]; S.al[2 * S.alN + 1] = w; S.alN++; }
+        }
+      }
+    }
+    sumReset(S);
+    S.tricksDone++;
+    setOrder(S, R_next);
+  }
+  function simScoreF(S, p, cannonOverride) {
+    const bid = S.bids[p];
+    let ally = 0;
+    for (let j = 0; j < S.alN; j++) {
+      const a = S.al[2 * j], b = S.al[2 * j + 1];
+      if ((a === p || b === p) && S.bids[a] === S.won[a] && S.bids[b] === S.won[b]) ally += 20;
+    }
+    const cannon = cannonOverride == null ? !!S.cannon[p] : cannonOverride;
+    let pts = roundScore(bid, S.won[p], S.bonus[p] + ally, S.cards, S.rascal ? 'rascal' : 'sk', cannon);
+    if (S.bets[p]) pts += bid === S.won[p] ? S.bets[p] : -S.bets[p];
+    return pts;
+  }
+  // Fill a Sim from a state (or a seat's view) plus full hands for every seat.
+  function simLoad(S, st, hands) {
+    const o = st.opts || {};
+    S.n = st.n; S.cards = st.cards; S.ghost = st.ghost == null ? -1 : st.ghost;
+    S.roundLeader = st.roundLeader || 0; S.rascal = st.scoring === 'rascal';
+    S.rm[0] = S.rm[1] = S.rm[2] = S.rm[3] = 0x3FFF;
+    S.rs[0] = 1; S.rs[1] = 2; S.rs[2] = 6; S.rs[3] = o.kraken ? 1 : 0; S.rs[4] = o.whale ? 1 : 0; S.rs[5] = 5 + (o.loot ? 2 : 0);
+    S.U = 70 + S.rs[3] + S.rs[4] + (o.loot ? 2 : 0);
+    for (const id of st.played) {
+      if (CK[id] === KN) S.rm[CSU[id]] &= ~CBIT[id]; else S.rs[CCAT[id]]--;
+      S.U--;
+    }
+    S.pm.fill(0); S.ps.fill(0);
+    for (let p = 0; p < S.n; p++) {
+      const h = hands[p];
+      S.hl[p] = h.length;
+      for (let i = 0; i < h.length; i++) {
+        const id = h[i];
+        S.hand[p * HS + i] = id;
+        if (CK[id] === KN) S.pm[p * 4 + CSU[id]] |= CBIT[id]; else S.ps[p * 6 + CCAT[id]]++;
+      }
+      S.bids[p] = st.bids[p] == null ? 0 : st.bids[p];
+      S.won[p] = st.won[p]; S.bonus[p] = st.bonus[p];
+      S.bets[p] = st.bets ? st.bets[p] || 0 : 0;
+      S.cannon[p] = st.cannon && st.cannon[p] ? 1 : 0;
+    }
+    S.alN = 0;
+    for (const a of st.alliances) { if (S.alN < 16) { S.al[2 * S.alN] = a[0]; S.al[2 * S.alN + 1] = a[1]; S.alN++; } }
+    sumReset(S);
+    for (const t of st.trick) {
+      const i = S.tl, as = t.as === 'esc' ? 2 : t.as === 'pir' ? 1 : 0;
+      S.tp[i] = t.p; S.tid[i] = t.id; S.tas[i] = as; S.tl = i + 1;
+      sumAdd(S, i, t.id, as);
+    }
+    for (let i = 0; i < S.n; i++) S.order[i] = st.order[i];
+    S.turn = st.turn; S.tricksDone = st.tricksDone;
+  }
+
+  // ------------------------------------------------- the rollout player
+  // How every seat plays inside Hard's simulations: Medium's card counting,
+  // with its knobs tuned by self-play (tests/arena.js) and two extra ideas:
+  // a player who already has its tricks will duck, so its cards threaten less;
+  // and the ghost only ever turns over one card. PARAMS:
+  //  0 win now if the best chance is at least this   1 how much a strong card is saved (needs tricks)
+  //  2 the same when every trick left is needed      3 cost of throwing an escape when it can't win
+  //  4 weight of "might win by accident" when dumping 5 how close to the safest card counts as safe
+  //  6 threat of cards held by players who want no more tricks (1 = same as anyone)
+  //  7 ghost pile counted whole (1) or as its one next card (0)
+  const PARAMS = [0.35, 0.3, 0.02, 0.25, 0.5, 0.03, 1, 1];
+  if (typeof process !== 'undefined' && process.env && process.env.SK_POLICY) {
+    try { const a = JSON.parse(process.env.SK_POLICY); for (let i = 0; i < a.length; i++) if (a[i] != null) PARAMS[i] = a[i]; } catch (e) { /* tuning only */ }
+  }
+  const O_ID = new Uint8Array(40), O_AS = new Uint8Array(40), O_PW = new Float64Array(40), O_POW = new Float64Array(40);
+  let CH_id = 0, CH_as = 0;
+  function powerF(id, as) {
+    switch (CK[id]) {
+      case KN: return CSU[id] === 0 ? 0.5 + CRK[id] / 28 : (CRK[id] / 14) * 0.6;
+      case KK: return 0.95;
+      case KP: return 0.9;
+      case KT: return as === 2 ? 0.05 : 0.9;
+      case KM: return 0.8;
+      case KW: return 0.3;
+      default: return 0.02;
+    }
+  }
+  function choose(S, p, P) {
+    const base = p * HS, L = S.hl[p], ls = S.sLegal;
+    const follow = ls >= 0 && S.pm[p * 4 + ls] !== 0;
+    let no = 0;
+    for (let i = 0; i < L; i++) {
+      const id = S.hand[base + i], k = CK[id];
+      if (follow && k === KN && CSU[id] !== ls) continue;
+      if (k === KT) { O_ID[no] = id; O_AS[no++] = 1; O_ID[no] = id; O_AS[no++] = 2; }
+      else { O_ID[no] = id; O_AS[no++] = 0; }
+    }
+    if (no === 1) { CH_id = O_ID[0]; CH_as = O_AS[0]; return; }
+    // what this seat can't see: every unplayed card that isn't its own
+    const m0 = S.rm[0] & ~S.pm[p * 4], m1 = S.rm[1] & ~S.pm[p * 4 + 1], m2 = S.rm[2] & ~S.pm[p * 4 + 2], m3 = S.rm[3] & ~S.pm[p * 4 + 3];
+    const q6 = p * 6;
+    const sk = S.rs[0] - S.ps[q6], mer = S.rs[1] - S.ps[q6 + 1], pir = S.rs[2] - S.ps[q6 + 2];
+    const spoil = S.rs[3] - S.ps[q6 + 3] + S.rs[4] - S.ps[q6 + 4], kra = S.rs[3] - S.ps[q6 + 3], esc = S.rs[5] - S.ps[q6 + 5];
+    const U = S.U - L;
+    const chars = pir + sk + mer + spoil;
+    let H = 0;
+    for (let k = S.tl + 1; k < S.n; k++) {
+      const q = S.order[k];
+      if (q === S.ghost) H += P[7] ? S.hl[q] : Math.min(1, S.hl[q]);
+      else H += S.bids[q] - S.won[q] > 0 ? S.hl[q] : S.hl[q] * P[6];
+    }
+    H = Math.round(2 * H) / 2;
+    const i = S.tl;
+    // the trick summary is put back after each trial card
+    const a0 = S.sKing, a1 = S.sMer, a2 = S.sPir, a3 = S.sMers, a4 = S.sPirs, a5 = S.sLegal, a6 = S.sRes, a7 = S.sBestB, a8 = S.sBestL, a9 = S.sBestAny, a10 = S.sKr, a11 = S.sWh, a12 = S.sB14;
+    S.tp[i] = p;
+    let maxPw = 0, minPw = 1;
+    for (let o = 0; o < no; o++) {
+      const id = O_ID[o], as = O_AS[o];
+      S.tid[i] = id; S.tas[i] = as;
+      sumAdd(S, i, id, as);
+      resolveF(S, i + 1);
+      let pw = 0;
+      if (R_w === p) {
+        if (H <= 0) pw = 1;
+        else {
+          const r = CRK[id];
+          let B;
+          switch (R_how) {
+            case HOW_WH: B = POP[m0 >> r] + POP[m1 >> r] + POP[m2 >> r] + POP[m3 >> r] + kra; break;
+            case HOW_MK: B = spoil; break;
+            case HOW_M: B = pir + spoil; break;
+            case HOW_K: B = mer + spoil; break;
+            case HOW_P: B = sk + spoil; break;
+            case HOW_T: B = POP[m0 >> r] + chars; break;
+            case HOW_S: { const s = CSU[id]; B = POP[(s === 1 ? m1 : s === 2 ? m2 : m3) >> r] + 0.5 * POP[m0] + chars; break; }
+            default: B = U - esc;
+          }
+          pw = noneOfF(U, B, H);
+        }
+      }
+      S.sKing = a0; S.sMer = a1; S.sPir = a2; S.sMers = a3; S.sPirs = a4; S.sLegal = a5; S.sRes = a6; S.sBestB = a7; S.sBestL = a8; S.sBestAny = a9; S.sKr = a10; S.sWh = a11; S.sB14 = a12;
+      O_PW[o] = pw; O_POW[o] = powerF(id, as);
+      if (pw > maxPw) maxPw = pw;
+      if (pw < minPw) minPw = pw;
+    }
+    const need = S.bids[p] - S.won[p], left = S.cards - S.tricksDone;
+    let best = 0, bestScore = -Infinity;
+    if (need > 0) {
+      const must = need >= left;
+      if (must || maxPw >= P[0]) {
+        const w = must ? P[2] : P[1];
+        for (let o = 0; o < no; o++) { const s = O_PW[o] - w * O_POW[o]; if (s > bestScore) { bestScore = s; best = o; } }
+      } else {
+        for (let o = 0; o < no; o++) {
+          const k = CK[O_ID[o]];
+          const cost = (k === KE || k === KL || (k === KT && O_AS[o] === 2)) ? P[3] : O_POW[o];
+          const s = -cost - O_PW[o] * P[4];
+          if (s > bestScore) { bestScore = s; best = o; }
+        }
+      }
+    } else {
+      for (let o = 0; o < no; o++) {
+        if (O_PW[o] > minPw + P[5]) continue;
+        const s = O_POW[o] - O_PW[o];
+        if (s > bestScore) { bestScore = s; best = o; }
+      }
+    }
+    CH_id = O_ID[best]; CH_as = O_AS[best];
+  }
+  function rollOutF(S, P) {
+    while (S.tricksDone < S.cards) {
+      const p = S.turn;
+      if (S.hl[p] === 0) return; // a hand ran dry (odd state): stop instead of looping
+      if (p === S.ghost) simAdd(S, p, S.hand[p * HS + S.hl[p] - 1], 2);
+      else { choose(S, p, P); simAdd(S, p, CH_id, CH_as); }
+    }
+  }
+
+  // Tricks a hand expects to take if each card were led into everyone else
+  // (the same estimate Medium bids from), for seat q of a Sim.
+  function expLead(S, q) {
+    const base = q * HS, L = S.hl[q], q6 = q * 6;
+    const m0 = S.rm[0] & ~S.pm[q * 4];
+    const sk = S.rs[0] - S.ps[q6], mer = S.rs[1] - S.ps[q6 + 1], pir = S.rs[2] - S.ps[q6 + 2];
+    const spoil = S.rs[3] - S.ps[q6 + 3] + S.rs[4] - S.ps[q6 + 4];
+    const chars = pir + sk + mer + spoil, U = S.U - L;
+    let H = 0;
+    for (let r = 0; r < S.n; r++) if (r !== q) H += S.hl[r];
+    let E = 0;
+    for (let i = 0; i < L; i++) {
+      const id = S.hand[base + i], r = CRK[id];
+      switch (CK[id]) {
+        case KN: {
+          const s = CSU[id];
+          E += noneOfF(U, s === 0 ? POP[m0 >> r] + chars : POP[(S.rm[s] & ~S.pm[q * 4 + s]) >> r] + 0.5 * POP[m0] + chars, H);
+          break;
+        }
+        case KK: E += noneOfF(U, mer + spoil, H); break;
+        case KP: case KT: E += noneOfF(U, sk + spoil, H); break;
+        case KM: E += noneOfF(U, pir + spoil, H); break;
+        default: break;
+      }
+    }
+    return E;
+  }
+
+  // ------------------------------------------------------------ worlds
+  // Hands the other players probably hold. Start from a random deal that
+  // respects the suits they are out of, then keep the deals that fit what each
+  // player still has to do: someone who needs 3 more tricks more likely holds
+  // strong cards, someone who needs none more likely holds weak ones. Uses only
+  // what the seat can see (bids, tricks won, hand sizes, cards played).
+  const INFER = { on: true, sigma: 0.9, floor: 0.06, tries: 3 };
+  if (typeof process !== 'undefined' && process.env && process.env.SK_INFER) {
+    try { Object.assign(INFER, JSON.parse(process.env.SK_INFER)); } catch (e) { /* tuning only */ }
+  }
+  function worldWeight(S, me) {
+    let w = 1;
+    const left = S.cards - S.tricksDone;
+    for (let q = 0; q < S.n; q++) {
+      if (q === me || q === S.ghost) continue;
+      const need = S.bids[q] - S.won[q];
+      if (need < 0 || need > left) continue; // already off its bid: the hand says nothing
+      const d = expLead(S, q) * BID_SCALE - need;
+      w *= INFER.floor + (1 - INFER.floor) * Math.exp(-d * d / (2 * INFER.sigma * INFER.sigma));
+    }
+    return w;
+  }
+  // Returns a function that loads the next sampled world into Sim T.
+  function worldSampler(st, me, rand, T) {
+    let cur = null, curW = 0;
+    const infer = INFER.on && st.phase !== 'bid';
+    return function next() {
+      if (!infer) { simLoad(T, st, determinize(st, me, rand)); return; }
+      for (let k = cur ? 0 : -4; k < INFER.tries; k++) { // a few extra tries before the first world
+        const h = determinize(st, me, rand);
+        simLoad(T, st, h);
+        const w = worldWeight(T, me);
+        if (!cur || w >= curW || rand() * curW < w) { cur = h; curW = w; }
+      }
+      simLoad(T, st, cur);
+    };
+  }
+
+  // ------------------------------------------------------------ search
+  // Tries every option in many sampled worlds, the same worlds for each option,
+  // and stops spending time on options that are clearly behind.
+  // vals[o][s] = result of option o in world s. Returns how many worlds ran.
+  function race(nOpt, maxWorlds, maxRuns, minWorlds, runOne, alive, vals, cnt) {
+    let s = 0, runs = 0, nAlive = nOpt;
+    for (let o = 0; o < nOpt; o++) { alive[o] = 1; cnt[o] = 0; }
+    while (s < maxWorlds && (runs < maxRuns || s < minWorlds) && nAlive > 1) {
+      for (let o = 0; o < nOpt; o++) if (alive[o]) { vals[o][s] = runOne(o, s); cnt[o]++; runs++; }
+      s++;
+      if (s >= 16 && (s & 7) === 0) {
+        let best = -1, bm = -Infinity;
+        for (let o = 0; o < nOpt; o++) {
+          if (!alive[o]) continue;
+          let m = 0; for (let i = 0; i < s; i++) m += vals[o][i];
+          if (m > bm) { bm = m; best = o; }
+        }
+        for (let o = 0; o < nOpt; o++) {
+          if (!alive[o] || o === best) continue;
+          let d = 0, d2 = 0;
+          for (let i = 0; i < s; i++) { const x = vals[best][i] - vals[o][i]; d += x; d2 += x * x; }
+          const mean = d / s, v = Math.max(0, d2 / s - mean * mean);
+          if (mean > 2.4 * Math.sqrt(v / s) + 0.01) { alive[o] = 0; nAlive--; }
+        }
+      }
+    }
+    return s;
+  }
+
+  // Work per decision, in simulated card plays (set so the slowest decision takes
+  // about a quarter of a second on a laptop; see docs/ai-strength.md).
+  const HARD = { plays: 160000, maxWorlds: 1200, minWorlds: 24, bidPlays: 260000, bidMaxWorlds: 1500 };
+  if (typeof process !== 'undefined' && process.env && process.env.SK_HARD) {
+    try { Object.assign(HARD, JSON.parse(process.env.SK_HARD)); } catch (e) { /* tuning only */ }
+  }
+  const SIM_T = new Sim(), SIM_W = new Sim();
+
+  // Groups cards that play the same in a simulation (any escape, either mermaid,
+  // any pirate), so each is tried once.
+  function playGroup(id) {
+    switch (CK[id]) { case KE: return 100; case KP: return 101; case KM: return 102; case KL: return 103; default: return id; }
+  }
+
+  /* Average round score of each option for seat `me` (Hard, hints, study).
+   * `effort` is the number of sampled worlds the old code would have used (40 =
+   * Hard's normal thinking); the real number of worlds adapts to how many
+   * options are still in the running. Returns [{id, as, ev, n}] best first. */
+  function evaluatePlays(st, me, effort, rand) {
+    rand = rand || Math.random;
+    const legal = legalFrom(st.hands[me], st.trick);
+    const opts = optionsFor(legal);
+    for (const o of opts) { o.ev = 0; o.n = 0; }
+    if (opts.length < 2) return opts;
+    const uniq = [], seen = {};
+    for (const o of opts) {
+      const key = playGroup(o.id) + ':' + (o.as || '');
+      if (seen[key] == null) { seen[key] = uniq.length; uniq.push(o); }
+      o.g = seen[key];
+    }
+    if (uniq.length > 1) {
+      let per = -1; // card plays in one rollout
+      for (let p = 0; p < st.n; p++) per += st.hands[p] ? st.hands[p].length : st.handCounts[p];
+      const scale = Math.max(0.25, Math.min(1.5, (effort || 40) / 40));
+      const maxRuns = Math.floor(HARD.plays * scale / Math.max(1, per));
+      const maxWorlds = HARD.maxWorlds;
+      const vals = uniq.map(() => new Float32Array(maxWorlds)), alive = new Uint8Array(uniq.length), cnt = new Int32Array(uniq.length);
+      const nextWorld = worldSampler(st, me, rand, SIM_T);
+      let loaded = -1;
+      race(uniq.length, maxWorlds, maxRuns, HARD.minWorlds, (o, s) => {
+        if (loaded !== s) { nextWorld(); loaded = s; }
+        simCopy(SIM_W, SIM_T);
+        simAdd(SIM_W, me, uniq[o].id, uniq[o].as === 'esc' ? 2 : uniq[o].as === 'pir' ? 1 : 0);
+        rollOutF(SIM_W, PARAMS);
+        return simScoreF(SIM_W, me);
+      }, alive, vals, cnt);
+      // an option dropped early keeps the average of the worlds it did play
+      uniq.forEach((u, o) => { let sum = 0; for (let i = 0; i < cnt[o]; i++) sum += vals[o][i]; u.ev = sum / cnt[o]; u.n = cnt[o]; });
+    }
+    for (const o of opts) { o.ev = uniq[o.g].ev; o.n = uniq[o.g].n; }
+    for (const o of opts) delete o.g;
+    opts.sort((a, b) => b.ev - a.ev);
+    return opts;
+  }
+
+  // ------------------------------------------------------------ bidding
+  // A table for studying a bid: you are seat 0 with spec.hand, the rest of the
+  // deck is dealt at random to the others, who bid the way Medium does.
+  function bidTable(spec) {
+    const humans = spec.players;
+    const ghost = humans === 2 && spec.ghost !== false ? 2 : -1;
+    const n = ghost >= 0 ? 3 : humans;
+    const opts = Object.assign({}, spec.opts || {});
+    if (humans === 2) opts.loot = false;
+    const deck = SK.deckIds(opts);
+    const cards = spec.hand.length;
+    const handSet = new Set(spec.hand);
+    const before = Math.max(0, Math.min(humans - 1, spec.before || 0));
+    const leader = ghost >= 0 ? (before ? 1 : 0) : (humans - before) % humans;
+    const fake = {
+      n, cards, scoring: spec.scoring || 'sk', opts, played: [], ghost, roundLeader: leader,
+      bids: new Array(n).fill(0), cannon: new Array(n).fill(false), won: new Array(n).fill(0), bonus: new Array(n).fill(0),
+      alliances: [], trick: [], order: SK.trickOrder({ n, ghost, roundLeader: leader }, leader), tricksDone: 0,
+    };
+    fake.turn = fake.order[0];
+    return { humans, ghost, n, cards, deckCounts: countsOf(deck), rest: deck.filter(id => !handSet.has(id)), hand: spec.hand.slice(), fake };
+  }
+  // Deal one random world for that table into Sim T.
+  function bidDeal(t, rand, T) {
+    SK.shuffle(t.rest, rand);
+    const hands = [t.hand];
+    for (let p = 1; p < t.n; p++) {
+      const h = t.rest.slice((p - 1) * t.cards, p * t.cards);
+      hands.push(h);
+      t.fake.bids[p] = p === t.ghost ? 0 : mediumBid(h, t.humans - 1, t.cards, t.deckCounts);
+    }
+    simLoad(T, t.fake, hands);
+  }
+
+  /* Monte Carlo bid study for a hand (the bid advisor, hints, study).
+   * spec: {hand, players (2-8, people at the table), before (how many play before
+   *        you on the first trick), opts, scoring, ghost (2 players), samples, rand}
+   * Returns per bid: hit chance, average points, trick distribution; plus best.
+   * Run it in chunks by passing `acc` back in. */
+  function bidStudy(spec, acc) {
+    const rand = spec.rand || Math.random;
+    const t = bidTable(spec);
+    if (!acc) {
+      acc = { samples: 0, bids: [] };
+      for (let b = 0; b <= t.cards; b++) acc.bids.push({ bid: b, hit: 0, pts: 0, ptsCannon: 0, dist: new Array(t.cards + 1).fill(0) });
+    }
+    const rascal = t.fake.scoring === 'rascal';
+    for (let s = 0; s < spec.samples; s++) {
+      bidDeal(t, rand, SIM_T);
+      for (const row of acc.bids) {
+        simCopy(SIM_W, SIM_T);
+        SIM_W.bids[0] = row.bid;
+        rollOutF(SIM_W, PARAMS);
+        const w = SIM_W.won[0];
+        row.dist[w]++;
+        if (w === row.bid) row.hit++;
+        row.pts += simScoreF(SIM_W, 0);
+        if (rascal) row.ptsCannon += simScoreF(SIM_W, 0, true);
+      }
+      acc.samples++;
+    }
+    let best = null;
+    for (const row of acc.bids) {
+      row.chance = row.hit / acc.samples;
+      row.avg = row.pts / acc.samples;
+      row.avgCannon = row.ptsCannon / acc.samples;
+      if (!best || row.avg > best.avg) best = row;
+    }
+    acc.best = best.bid;
+    return acc;
+  }
+
+  // Hard's bid: the same study as the advisor, but run as a race, so the bids
+  // that are clearly worse stop early and the close ones get many more deals.
+  function searchBid(spec, rand) {
+    const t = bidTable(spec);
+    const nB = t.cards + 1;
+    if (t.cards === 0) return 0;
+    const maxWorlds = HARD.bidMaxWorlds;
+    const maxRuns = Math.floor(HARD.bidPlays / (t.n * t.cards));
+    const vals = [], alive = new Uint8Array(nB), cnt = new Int32Array(nB);
+    for (let b = 0; b < nB; b++) vals.push(new Float32Array(maxWorlds));
+    let loaded = -1;
+    race(nB, maxWorlds, maxRuns, HARD.minWorlds, (b, s) => {
+      if (loaded !== s) { bidDeal(t, rand, SIM_T); loaded = s; }
+      simCopy(SIM_W, SIM_T);
+      SIM_W.bids[0] = b;
+      rollOutF(SIM_W, PARAMS);
+      return simScoreF(SIM_W, 0);
+    }, alive, vals, cnt);
+    let best = 0, bm = -Infinity;
+    for (let b = 0; b < nB; b++) {
+      if (!alive[b]) continue;
+      let m = 0; for (let i = 0; i < cnt[b]; i++) m += vals[b][i];
+      m /= cnt[b];
+      if (m > bm) { bm = m; best = b; }
+    }
+    return best;
+  }
+
   // ------------------------------------------------------------ players
   // All take a view (what that seat may see) and return an action body.
   function decideBid(st, seat, level, rand) {
@@ -378,9 +930,8 @@
     const hand = st.hands[seat];
     const others = st.humans - 1 + (st.ghost >= 0 ? 1 : 0);
     if (level === 'hard') {
-      const acc = bidStudy({ hand, players: st.humans, before: beforeCount(st, seat), opts: st.opts,
-        scoring: st.scoring, ghost: st.ghost >= 0, samples: 60, rand });
-      return { bid: acc.best };
+      return { bid: searchBid({ hand, players: st.humans, before: beforeCount(st, seat), opts: st.opts,
+        scoring: st.scoring, ghost: st.ghost >= 0 }, rand) };
     }
     let b = mediumBid(hand, others, st.cards, countsOf(SK.deckIds(st.opts)));
     if (level === 'easy') {
@@ -394,9 +945,10 @@
   function decideCannon(st, seat, level, rand) {
     rand = rand || Math.random;
     if (level === 'easy') return { on: rand() < 0.25 }; // by feel: a gamble now and then
-    // Medium looks at a small sample of deals, Hard at a bigger one.
-    const acc = bidStudy({ hand: st.hands[seat], players: st.humans, before: beforeCount(st, seat), opts: st.opts,
-      scoring: 'rascal', ghost: st.ghost >= 0, samples: level === 'hard' ? 40 : 16, rand });
+    // Medium looks at a small sample of deals, Hard at a much bigger one.
+    const spec = { hand: st.hands[seat], players: st.humans, before: beforeCount(st, seat), opts: st.opts,
+      scoring: 'rascal', ghost: st.ghost >= 0, samples: level === 'hard' ? 300 : 16, rand };
+    const acc = level === 'hard' ? bidStudy(spec) : bidStudyClassic(spec);
     const row = acc.bids[st.bids[seat]];
     return { on: row.avgCannon > row.avg };
   }
@@ -513,7 +1065,9 @@
   const AI = {
     newCounts, addCard, countsOf, copyCounts, noneOf, pWin, power, optionsFor,
     simFromState, simPlay, simScore, rollout, mediumChoice, easyChoice,
-    expectedTricksCounts, mediumBid, determinize, evaluatePlays, bidStudy, beforeCount,
+    expectedTricksCounts, mediumBid, determinize, evaluatePlays, bidStudy, bidStudyClassic, searchBid, beforeCount,
+    Sim, simLoad, simAdd, simCopy, simScoreF, rollOutF, choose, resolveF, noneOfF, expLead, PARAMS, HARD, INFER,
+    lastResult: () => ({ w: R_w, wi: R_wi, how: R_how, bonus: R_bonus, next: R_next }), lastChoice: () => ({ id: CH_id, as: CH_as }),
     decideBid, decideCannon, decidePlay, decideAbility, act, cardOdds, unbeatenChance,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = AI;
