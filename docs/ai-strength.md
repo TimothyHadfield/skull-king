@@ -27,8 +27,22 @@ Perfect-information Monte Carlo (PIMC) with inference, the method behind the str
 - Josh Holder, human-level Judgement (Oh Hell) AI: https://josh-holder.github.io/projects/featured/judgement
 - No published Skull King program or strength numbers were found (searched 2026-12-01).
 
-## 4. Measured results
-(see below)
+## 4. Measured results (2026-12-01, `node tests/arena.js`, standard 10-round games, seats and first dealer rotated, ± = 95% interval)
+| Test | Games | Result |
+|---|---|---|
+| Arena fairness: old Medium vs 3 old Medium | 200 | win share 26.0% ± 6.1 (fair 25%), gap +9 ± 24 |
+| **New Hard vs 1 old Hard, 2 players (+ ghost)** | 78 | **win 61.5% ± 10.9**, score 245 vs 197 |
+| **New Hard vs 3 old Hard, 4 players** | 22 | **win share 59% ± 21** (fair 25%), gap +104 ± 69, bids hit 69% vs 57% |
+| Same deals and seats vs 3 Medium: new Hard minus old Hard (paired) | 47 | **+48 ± 33 points a game**, bids hit +6.0 ± 3.7 points |
+| New Hard vs 3 Medium | 109 | win share 78% ± 8 (old Hard 82% ± 10 on 60: both near the ceiling), score 354 vs 74 |
+| New Hard vs 3 Easy | 50 | win share 92% ± 8 (old: 86%/200) |
+| Medium vs 3 new Hard | 34 | win share 8.8% ± 9.7 (old: 9%/200) |
+Bid accuracy (bids hit): new Hard 72-73% vs 3 Medium, old Hard 68.5%, Medium 57%.
+
+Decision time, CPU time on this laptop (best of 2, rounds 7-10, Windows timer steps of 16 ms): play median 16-62 ms, worst 234 / 313 / 391 / 438 ms at 2 / 4 / 6 / 8 players; bid median 16-32 ms, worst 109-391 ms (old Hard's bids were slower: worst 188-578 ms). The page calls it synchronously as before.
 
 ## 5. Next step toward perfect
-(see below)
+1. Tune the rollout players by self-play (the `PARAMS` knobs, `SK_POLICY` env in Node) with paired runs of 300+ games each: the rollouts are Medium, and the search is only as good as its model of the table.
+2. Model opponents' bids better in the bid study (they currently bid like Medium) and learn the inference weights (`INFER`) from arena games instead of hand-set values.
+3. Move Hard into a Web Worker so it can think 2-3 s on a phone without freezing; then raise the work budget (more deals per decision) for 8-player tables.
+4. Longer term: information-set MCTS for the last 3-4 tricks, or a small learned value net for the rollouts (as in Skat programs).

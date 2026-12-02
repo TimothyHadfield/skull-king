@@ -1,5 +1,12 @@
 # Skull King: chat log
 
+## 2026-12-01: stronger computers (builder agent, games-AI wave)
+- **Asked** (Tim): "could you also deploy a bunch of agents to work on making the computers a lot better at the board and card games? I eventually want to make them all basically perfect, but let's just start with very very good for now". Manager: bid accuracy and average score vs old computers; Hard's bidding at least as good as the advice shown.
+- **Decided**: perfect (an equilibrium) is out of reach; PIMC with inference, the Skat/Oh Hell method, on a fast simulator. Hard's bid is the bid advisor's own study, raced with many more deals. Easy/Medium and level names unchanged.
+- **Built** (picked up a half-finished earlier builder's worktree and kept its ai.js): `js/ai.js` new Hard; `tests/arena.js` + frozen `tests/baseline-ai.js`; 2 new tests (simulator = engine; no peeking); `docs/ai-strength.md`; in-app strength table rows for Hard re-measured; assets bumped.
+- **Verified**: arena fair (old Medium mirror 26.0% ± 6.1/200); new vs old Hard 2p 61.5% ± 10.9/78, 4p 59% ± 21/22, paired +48 ± 33 points a game; tests engine 39, ai 14, online 5, fx 10, profile 9, learn 4; WebKit 393 px `?auto=1` vs 3 Hard to round 7 (120 moves) and 1440 px vs 7 Hard to round 4, no console errors, no overflow.
+- **Open**: see NOT verified (phone speed with many Hard seats; more games).
+
 ## 2026-11-27: fit pass (builder agent)
 - **Asked** (Tim, all games): "making sure the user can actually see the full screen and everything"; spacing/sizing only, no restyle.
 - **Found** (new `tests/fit-ui.mjs`, crowded 8/6-player round-10 states + bid picker + early 4p at 393x659/320x568/659x393 WebKit, 1280x800/1440x900 Chromium; 181 failures on the old code): SE-upright trick cards 37 px (corner index 7 px); sideways hand two-digit corners 10.7 px; 6-8-player opponents' scores 10.5 px; bid numbers 11 px on short screens; "This game" table hid its last column (laptop 8p, 4p, phone pad sheet).

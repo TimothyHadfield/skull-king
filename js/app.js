@@ -642,12 +642,12 @@
     return `<table class="res-table" style="font-size:13px"><tr><th>Level</th><th>Win share</th><th>vs</th></tr>${STRENGTH.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td class="muted">${r[2]}</td></tr>`).join('')}</table>
       <p class="muted" style="font-size:12px;margin:6px 0 0">${STRENGTH_NOTE}</p>`;
   }
-  // Measured with tools/strength.js (see progress.md). Fair share with 4 players = 25%.
+  // Measured with tools/strength.js and tests/arena.js (see progress.md). Fair share with 4 players = 25%.
   const STRENGTH = [
-    ['Hard', '76%', '3 Medium (200 games)'],
-    ['Hard', '86%', '3 Easy (200 games)'],
+    ['Hard', '78%', '3 Medium (109 games)'],
+    ['Hard', '92%', '3 Easy (50 games)'],
     ['Medium', '46%', '3 Easy (1000 games)'],
-    ['Medium', '9%', '3 Hard (200 games)'],
+    ['Medium', '9%', '3 Hard (34 games)'],
     ['Easy', '10%', '3 Medium (1000 games)'],
   ];
   const STRENGTH_NOTE = 'Whole 10-round games, 4 players. A fair share is 25%.';
