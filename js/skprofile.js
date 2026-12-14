@@ -31,11 +31,24 @@
   // Today's Daily game: the same deals for everyone that day. Standard rules and length, you + 3 Medium.
   const DAILY = { level: 'medium', computers: 3 };
 
+  // Names for the Stats tab (the game log, kit 2.0)
+  const LOG = { scoreName: 'Points', othersName: 'Best opponent', roundsName: 'Rounds', note: 'No undo, hints or odds. Quitting is a loss.',
+    x: { hit: { name: 'Bids made', pct: true }, zb: { name: 'Zero bids made', pct: true }, ppr: { name: 'Points per round', dp: 1 }, best: { name: 'Best round' }, worst: { name: 'Worst round' }, over: { name: 'Rounds over your bid', pct: true }, bon: { name: 'Bonus points' } } };
+  const variant = st => (st.schedule && st.schedule !== 'standard' && root.SK && root.SK.SCHEDULES[st.schedule] ? root.SK.SCHEDULES[st.schedule].name + ', ' : '') + (st.scoring === 'rascal' ? 'Rascal scoring' : 'Standard') + (st.opts && (st.opts.kraken || st.opts.whale || st.opts.loot) || st.abilities ? ', extra cards' : '');
+  // 1 = you led the first trick of the game
+  const seatOf = (st, me) => { const n = st.humans, lead = (((st.dealer - (st.round - 1) + 1) % n) + n) % n; return (me - lead + n) % n + 1; };
+  function details(st, me) {
+    const hs = (st.history || []).map(h => h.results[me]).filter(Boolean), n = hs.length, zero = hs.filter(r => r.bid === 0), pts = hs.map(r => r.pts);
+    return { score: st.scores[me], others: st.scores.filter((_, p) => p !== me && p !== st.ghost), rounds: n || null, players: st.humans, seat: seatOf(st, me), variant: variant(st),
+      x: { hit: n ? hs.filter(r => r.made).length / n : null, zb: zero.length ? zero.filter(r => r.made).length / zero.length : null, ppr: n ? st.scores[me] / n : null, best: n ? Math.max(...pts) : null, worst: n ? Math.min(...pts) : null,
+        over: n ? hs.filter(r => r.won > r.bid).length / n : null, bon: n ? hs.reduce((a, r) => a + (r.bonus || 0), 0) : null } };
+  }
+
   function init(onDaily) {
     if (!root.Profile) return false;
     root.Profile.init({
       game: 'skull-king', levels: LEVELS, achievements: ACH, draws: true,
-      modes: { computer: { name: 'vs computer' }, help: { name: 'With help' }, online: { name: 'Online' } },
+      modes: { computer: { name: 'vs computer' }, help: { name: 'With help' }, online: { name: 'Online' } }, log: LOG,
       daily: { title: 'Daily game', onPlay: () => onDaily && onDaily() },
     });
     return true;
@@ -79,7 +92,7 @@
     return { mode, level, won: w, draw, score: st.scores[me], daily: !!g.daily && mode !== 'online', extra };
   }
 
-  const api = { LEVELS, ACH, DAILY, RANK, init, tableLevel, summary, result };
+  const api = { LEVELS, ACH, DAILY, RANK, LOG, variant, seatOf, details, init, tableLevel, summary, result };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SKProfile = api;
 })(typeof window !== 'undefined' ? window : globalThis);

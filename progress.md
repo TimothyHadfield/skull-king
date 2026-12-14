@@ -1,6 +1,7 @@
 # Skull King: progress
 
 ## START HERE
+2026-12-14: **game log + challenge games** (profile kit 2.0, copied unchanged). `logSync()` in `js/app.js` runs on every Play draw; names and per-game numbers are `LOG`/`details` in `js/skprofile.js`. A challenge game has no Undo, Hint, odds or study lines. Test: `node tests/challenge-ui.mjs <url> <outDir>`. Online recording not checked on live Firebase.
 Read in this order: this file → `CLAUDE.md` → `docs/rules-check.md` (rules and sources) → `docs/ideas.md`. Last updated **2026-12-01** (stronger Hard computer: see `docs/ai-strength.md`; ai.js ?v=21, app.js ?v=22, data-version 23. Before that, 2026-11-27 fit pass: bigger trick on small phones, 12 px scores/bids, score table fits; assets ?v=20. Before that, 2026-10-28 wave 3: Videos in the rules sheet, Slow speed, "Tap twice to play", remembered computer table, "Change rules" on the setup, Bendt's drawn cards marked New, Medium/Easy now use Cannonball, ladder measured under every option; assets ?v=15. Before that, improve pass: opens on Play, Undo + trick review, My stats/Daily/rules/guided first game, install + offline, richer number-card art, capture spotlight; assets ?v=13. Before that, the visibility pass: bigger trick and tokens, ?v=9; earlier: first build + phase 2 + QA fixes + visual design pass + sounds/celebrations/animations + real-table Play screen + weird-scenario edge pass, assets ?v=8).
 
 ## Goal right now

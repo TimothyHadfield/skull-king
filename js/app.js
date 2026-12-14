@@ -44,7 +44,7 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       try { localStorage.setItem(KEY, JSON.stringify({ settings: S, score: SC, adv: { players: ADV.players, cards: ADV.cards, before: ADV.before, hand: ADV.hand, mode: ADV.mode }, play: PLAY.state && !PLAY.net ? { state: PLAY.state, seats: PLAY.seats, study: PLAY.study, log: (PLAY.log || []).slice(-30), roundHands: PLAY.roundHands, shown: PLAY.shownRoundSheet,
-        tricks: PLAY.tricks, undo: PLAY.undo, helped: PLAY.helped, daily: PLAY.daily, tutorial: PLAY.tutorial, recorded: PLAY.recorded } : null, record: RECORD, tab, setup: PLAY.setup })); } catch (e) { /* storage full or blocked */ }
+        tricks: PLAY.tricks, undo: PLAY.undo, helped: PLAY.helped, daily: PLAY.daily, tutorial: PLAY.tutorial, recorded: PLAY.recorded, id: PLAY.id, fresh: PLAY.fresh } : null, record: RECORD, tab, setup: PLAY.setup })); } catch (e) { /* storage full or blocked */ }
     }, 120);
   }
 
@@ -612,7 +612,7 @@
     const sp = saved.play;
     PLAY.tricks = Array.isArray(sp.tricks) ? sp.tricks.filter(t => t && Array.isArray(t.plays)) : [];
     PLAY.undo = sp.undo && sp.undo.state && playStateOk(sp.undo.state, sp.seats) ? sp.undo : null;
-    PLAY.helped = !!sp.helped; PLAY.tutorial = !!sp.tutorial; PLAY.recorded = !!sp.recorded;
+    PLAY.helped = !!sp.helped; PLAY.tutorial = !!sp.tutorial; PLAY.recorded = !!sp.recorded; PLAY.id = sp.id; PLAY.fresh = !!sp.fresh;
     PLAY.daily = sp.daily && typeof sp.daily.day === 'string' ? sp.daily : null;
   }
   if (setupOk(saved.setup)) PLAY.setup = saved.setup.map(s => (s.kind === 'you' ? { kind: 'you' } : { kind: 'cpu', level: s.level }));
@@ -690,7 +690,31 @@
     return `<div class="tbl-plate"><span class="dot" style="background:${PLAYER_COLORS[p % 8]}"></span><span class="nm">${esc(nm)}</span>${p === st.ghost ? '' : `<b class="num">${neg(st.scores[p])}</b>`}</div>`;
   }
 
+  // ---- the game log (shared kit js/profile.js): it follows the table; opens the record, or carries it on after a reload (repeats are ignored)
+  const PF = () => (SKP && window.Profile) || null;
+  const slotNow = () => (PLAY.net ? 'online' : 'g');
+  const isChal = () => !!PF() && !!PLAY.state && PF().isChallenge(slotNow());
+  const studyOn = () => S.study && !isChal();
+  function logSync() {
+    const P = PF(); if (!P) return;
+    let room = null; try { room = localStorage.getItem('online.skull-king'); } catch (e) { /* blocked */ }
+    if (!PLAY.net && !room) P.settle(false, 'online');
+    const st = PLAY.state, me = PLAY.me;
+    if (PLAY.net) {
+      if (!st || !PLAY.net.code) return;
+      const lv = st.players.filter((p, i) => i !== me && p.kind === 'cpu').map(p => p.level || 'medium');
+      if (st.phase !== 'over') P.begin({ slot: 'online', key: PLAY.net.code, mode: 'online', players: st.humans, seat: SKP.seatOf(st, me), variant: SKP.variant(st), opp: lv });
+      else if (P.openGame('online')) P.recordResult(Object.assign(SKP.result({ st, me, online: true, tricks: PLAY.tricks }), { log: Object.assign(SKP.details(st, me), { slot: 'online' }) }));
+      return;
+    }
+    if (!st || PLAY.tutorial) { P.settle(false); return; }
+    if (PLAY.recorded || st.phase === 'over') return;
+    const lv = PLAY.seats.filter(s => s.kind === 'cpu').map(s => s.level);
+    P.begin({ key: PLAY.id || 'saved', mode: 'computer', level: SKP.tableLevel(lv), players: st.humans, seat: SKP.seatOf(st, me), variant: SKP.variant(st), opp: lv, daily: !!PLAY.daily, challenge: PLAY.fresh ? undefined : false });
+  }
+
   function renderPlay() {
+    logSync();
     const v = $('#v-play');
     const prevKey = PLAY.trickKey, prevWin = PLAY.trickWin;
     if (!PLAY.state) { unmountTable(); PLAY.trickKey = null; v.innerHTML = PLAY.net ? lobbyHTML() : playSetupHTML(); return; }
@@ -743,7 +767,7 @@
     const myTurn = st.phase === 'play' && st.turn === me;
     const legal = myTurn ? SK.legalPlays(st, me) : [];
     let odds = null;
-    if (myTurn && S.odds && !(PLAY.hint && PLAY.hint.ev)) odds = AI.cardOdds(view, me);
+    if (myTurn && S.odds && !isChal() && !(PLAY.hint && PLAY.hint.ev)) odds = AI.cardOdds(view, me);
     const discardMode = st.phase === 'ability' && st.pending && st.pending.seat === me && st.pending.ability === 'bendt';
     const drawnNow = discardMode && st.pending.drawn ? st.pending.drawn : [];
     const dealing = st.round !== PLAY.dealtRound;
@@ -760,7 +784,7 @@
       return face(id, '', extra).replace('</div>', badge + '</div>').replace('class="cardf', `data-act="${discardMode ? 'pl-discard' : 'pl-card'}" class="cardf`);
     });
     PLAY.dealtRound = st.round;
-    const studyLine = PLAY.study && S.study && PLAY.study.last ? `<div class="study">${PLAY.study.last}</div>` : '';
+    const studyLine = PLAY.study && studyOn() && PLAY.study.last ? `<div class="study">${PLAY.study.last}</div>` : '';
     const meTurn = acting.indexOf(me) >= 0 && st.phase !== 'bid';
     const k = n - 1;
     v.innerHTML = `<div class="pl">
@@ -989,7 +1013,7 @@
     return `You bid ${r.bid}, took ${r.won}: <b class="${cls(r.pts)}">${sgn(r.pts)}</b>`;
   }
 
-  function canUndo() { return !!PLAY.undo && !PLAY.net && !PLAY.daily; }
+  function canUndo() { return !!PLAY.undo && !PLAY.net && !PLAY.daily && !isChal(); }
   function playActionsHTML(st, view) {
     const h = playActionsInner(st, view);
     const u = canUndo() && st.phase !== 'over' ? '<button class="btn sm ghost" data-act="pl-undo">Undo</button>' : '';
@@ -1005,7 +1029,7 @@
       for (let b = 0; b <= st.cards; b++) pad += `<button class="btn ${b === hintBid ? 'hint' : ''}" data-act="pl-bid" data-b="${b}">${b}</button>`;
       const n = st.cards + 1, wide = window.innerWidth >= 900;
       const cols = n <= (wide ? 14 : 8) ? n : Math.ceil(n / Math.ceil(n / (wide ? 14 : 8)));
-      return `<div class="bidpad" style="--bn:${cols}">${pad}</div><button class="btn sm ghost" data-act="pl-hint">${PLAY.hint && PLAY.hint.bidText ? PLAY.hint.bidText : 'Hint'}</button>`;
+      return `<div class="bidpad" style="--bn:${cols}">${pad}</div>${isChal() ? '' : `<button class="btn sm ghost" data-act="pl-hint">${PLAY.hint && PLAY.hint.bidText ? PLAY.hint.bidText : 'Hint'}</button>`}`;
     }
     if (st.phase === 'cannon' && !st.cannonIn[me]) {
       return `<button class="btn" data-act="pl-cannon" data-on="0">Grapeshot</button><button class="btn primary" data-act="pl-cannon" data-on="1">Cannonball</button>${q('cannonball')}`;
@@ -1017,6 +1041,7 @@
       if (PLAY.sel != null && S.confirm) {
         return `<button class="btn primary" data-act="pl-play-sel">Play ${esc(shortName(PLAY.sel))}</button><button class="btn ghost sm" data-act="pl-unsel">Cancel</button>`;
       }
+      if (isChal()) return '<span class="muted" style="font-size:13px">Play a card</span>';
       return `<button class="btn sm ghost" data-act="pl-hint">${PLAY.hint ? 'Best: ' + esc(shortName(PLAY.hint.best)) + (PLAY.hint.bestAs ? (PLAY.hint.bestAs === 'esc' ? ' (escape)' : ' (pirate)') : '') : 'Hint'}</button>`;
     }
     if (st.phase === 'ability' && st.pending.seat === me) {
@@ -1037,7 +1062,7 @@
     const items = [];
     const log = (PLAY.log || []).slice(-14).reverse();
     items.push(`<div class="panel" style="padding:12px"><div class="lbl" style="margin-bottom:6px">This game</div>${roundsTableHTML(st)}</div>`);
-    if (S.study && PLAY.study) {
+    if (studyOn() && PLAY.study) {
       items.push(`<div class="panel" style="padding:12px"><div class="lbl" style="margin-bottom:6px">Study · points given up</div><div class="row" style="gap:18px"><div><div class="muted" style="font-size:12px">Bids</div><b class="num">${Math.round(PLAY.study.bidLost || 0)}</b></div><div><div class="muted" style="font-size:12px">Cards</div><b class="num">${Math.round(PLAY.study.playLost || 0)}</b></div></div></div>`);
     }
     items.push(`<div class="panel scroll" style="padding:12px;flex:1"><div class="lbl" style="margin-bottom:6px">What happened</div><ul class="log">${log.map(l => `<li>${l}</li>`).join('') || '<li class="muted">Each trick shows up here as it is taken.</li>'}</ul></div>`);
@@ -1062,11 +1087,11 @@
       return `<tr><td>${esc(p === PLAY.me ? 'You' : pl.name)}</td><td>${r.bid}${r.cannon ? '●' : ''}</td><td>${r.won}</td><td>${r.bonus ? '+' + r.bonus : ''}${r.bet ? ` <span class="${cls(r.bet)}">${sgn(r.bet)}</span>` : ''}</td><td class="${cls(r.pts)}"><b>${sgn(r.pts)}</b></td><td class="num">${neg(st.scores[p])}</td></tr>`;
     }).join('');
     let reveal = '';
-    if (S.study && !PLAY.net && PLAY.roundHands && PLAY.roundHands.round === h.round) {
+    if (studyOn() && !PLAY.net && PLAY.roundHands && PLAY.roundHands.round === h.round) {
       reveal = `<div class="lbl">Every hand this round</div><div class="reveal scroll" style="max-height:170px">${PLAY.roundHands.hands.map((hand, p) => `<div class="rh"><span class="nm">${esc(p === PLAY.me ? 'You' : st.players[p].name)}</span><div class="cs">${hand.map(id => face(id, 'xs')).join('')}</div></div>`).join('')}</div>`;
     }
     let lost = '';
-    if (S.study && PLAY.study && PLAY.study.round === h.round) {
+    if (studyOn() && PLAY.study && PLAY.study.round === h.round) {
       lost = `<p class="muted" style="margin:0;font-size:13.5px">Points given up this round: bid <b style="color:var(--text)">${Math.round(PLAY.study.rBid || 0)}</b> · cards <b style="color:var(--text)">${Math.round(PLAY.study.rPlay || 0)}</b></p>`;
     }
     const over = st.phase === 'over';
@@ -1117,6 +1142,7 @@
     return `<div style="display:flex;flex-direction:column;gap:12px;min-height:0;flex:1;max-width:560px;width:100%;margin:0 auto">
       <div class="row" style="align-items:flex-start;gap:8px"><div class="grow" style="min-width:0"><div style="font-size:20px;font-weight:800">Play the computer</div><div class="muted" style="font-size:13px">${esc(rules.join(' · '))}</div></div><button class="btn sm ghost" data-act="pl-setrules" style="flex:none">Change rules</button></div>
       <div class="seat-list scroll" style="flex:0 1 auto">${seats}</div>
+      ${PF() ? PF().challengeHTML() : ''}
       <div class="row"><button class="btn grow" data-act="pl-add" ${PLAY.setup.length >= 8 ? 'disabled' : ''}>Add computer</button><button class="btn primary grow" data-act="pl-start">Deal</button></div>
       <div class="row muted" style="font-size:12.5px;gap:6px">Easy plays by feel · Medium counts cards · Hard simulates <span style="margin-left:auto;white-space:nowrap">How strong?</span> ${q('strength')}</div>
       ${PLAY.setup.length === 2 && S.ghost ? `<div class="muted" style="font-size:12.5px">Two players: Graybeard's ghost hand joins. ${q('ghost')}</div>` : ''}
@@ -1176,6 +1202,7 @@
   }
   async function netLeave() {
     const net = NET;
+    if (PF()) PF().abandon('online');
     netReset();
     if (net) { try { await net.leave(); } catch (e) { /* gone already */ } }
   }
@@ -1198,7 +1225,7 @@
   }
   function onNetSnap(snap) {
     if (!PLAY.net) return; // left already
-    if (snap.status === 'closed' || snap.status === 'left') { toast(snap.status === 'closed' ? 'The room was closed' : 'You left the room'); netReset(); return; }
+    if (snap.status === 'closed' || snap.status === 'left') { toast(snap.status === 'closed' ? 'The room was closed' : 'You left the room'); if (PF()) PF()[snap.status === 'closed' ? 'cancel' : 'abandon']('online'); netReset(); return; }
     // Names must be unique in a room (a name is how a dropped player gets their
     // seat back): the later of two same-named players steps out again.
     if (snap.status === 'lobby' && snap.mySeat > 0 && !snap.isHost) {
@@ -1275,6 +1302,7 @@
     PLAY.seats = PLAY.state.players.map((p, i) => (p.kind === 'ghost' ? { kind: 'ghost' } : seats[i]));
     PLAY.daily = kind === 'daily' ? daily : null; PLAY.tutorial = kind === 'tutorial';
     PLAY.tricks = []; PLAY.undo = null; PLAY.helped = false; PLAY.recorded = false;
+    PLAY.id = Date.now(); PLAY.fresh = true;
     PLAY.me = 0; PLAY.gen++; PLAY.log = []; PLAY.hint = null; PLAY.sel = null; PLAY.discard = [];
     PLAY.study = { bidLost: 0, playLost: 0, rBid: 0, rPlay: 0, round: 1, last: '' };
     PLAY.shownRoundSheet = 0;
@@ -1366,6 +1394,7 @@
     if (window.Profile && SKP) {
       try {
         const r = SKP.result({ st, me: PLAY.me, levels: PLAY.seats.filter(s => s.kind === 'cpu').map(s => s.level), helped: PLAY.helped, daily: !!PLAY.daily, tricks: PLAY.tricks });
+        r.log = Object.assign(SKP.details(st, PLAY.me), st.phase === 'over' ? {} : { abort: true });
         if (PLAY.daily) r.date = PLAY.daily.day; // a Daily finished after midnight still belongs to the day it was dealt
         window.Profile.recordResult(r);
       } catch (e) { /* the stats never stop the game */ }
@@ -1427,7 +1456,7 @@
   }
 
   function afterChange() {
-    save();
+    save(); logSync();
     if (tab === 'play') renderPlay();
     const st = PLAY.state;
     if (PLAY.fxArmed) {
@@ -1498,7 +1527,7 @@
   // Study: evaluate my options in the background when it's my turn.
   function prepareStudy() {
     const st = PLAY.state;
-    if (!st || !(S.study)) return;
+    if (!st || !studyOn()) return;
     const me = PLAY.me, gen = PLAY.gen, seq = st.seq;
     if (st.phase === 'play' && st.turn === me && (!PLAY.evalCache || PLAY.evalCache.seq !== seq)) {
       setTimeout(() => {
@@ -1515,7 +1544,7 @@
   }
 
   function studyAfterPlay(choice) {
-    if (!S.study || !PLAY.study) return;
+    if (!studyOn() || !PLAY.study) return;
     const st = PLAY.state;
     let opts = PLAY.evalCache && PLAY.evalCache.seq === st.seq ? PLAY.evalCache.opts : null;
     if (!opts) opts = AI.evaluatePlays(SK.view(st, PLAY.me), PLAY.me, 60);
@@ -1528,7 +1557,7 @@
     PLAY.study.last = lost < 0.5 ? `Best play <b>✓</b> (${sgn(mine.ev)} avg)` : `Best was <b>${esc(bn)}</b> ${sgn(best.ev)} · yours ${sgn(mine.ev)} · <span class="neg">−${Math.round(lost)}</span>`;
   }
   function studyAfterBid(bid) {
-    if (!S.study || !PLAY.study) return;
+    if (!studyOn() || !PLAY.study) return;
     const st = PLAY.state;
     let acc = PLAY.bidCache && PLAY.bidCache.key === st.round + ':' + st.seed ? PLAY.bidCache.acc : null;
     if (!acc) acc = AI.bidStudy({ hand: st.hands[PLAY.me], players: st.humans, before: AI.beforeCount(st, PLAY.me), opts: st.opts, scoring: st.scoring, ghost: st.ghost >= 0, samples: 150 });
@@ -1637,6 +1666,8 @@
       }
       case 'pl-again': if (sheetOpen) closeSheet(); if (PLAY.net) { netLeave(); return true; } recordGame(); PLAY.gen++; PLAY.undo = null; clearTimeout(PLAY.timer); PLAY.state = null; save(); renderPlay(); if (tab === 'settings') renderSettings(); return true;
       case 'pl-quit': {
+        const P = PF(), o = P && PLAY.state && PLAY.state.phase !== 'over' && P.openGame(slotNow());
+        if (o && o.c) { P.confirmQuit(slotNow()).then(y => { if (y) playAct('pl-again', {}); }); return true; }
         openSheet(`<h3>Leave this game?</h3><p class="muted" style="margin:0">${PLAY.net ? 'A computer takes your seat.' : PLAY.tutorial ? 'The guided game is thrown away.' : 'The game is thrown away. It counts as a loss in My stats.'}</p><div class="acts"><button class="btn" data-act="close-sheet">Keep playing</button><button class="btn primary" data-act="pl-again">Leave</button></div>`);
         return true;
       }
@@ -1726,6 +1757,7 @@
     let h = '';
     if (tab === 'score' && SC) h = `${window.innerWidth < 900 ? '<button class="btn sm" data-act="sc-table">Table</button>' : ''}<button class="btn sm ghost" data-act="sc-new">New</button>`;
     if (tab === 'play' && PLAY.net && PLAY.net.code && PLAY.state) h = `<span class="muted" style="font-size:13px">Room <b style="color:var(--text);letter-spacing:.06em">${esc(PLAY.net.code)}</b></span>`;
+    if (tab === 'play' && isChal()) h += PF().markHTML(slotNow());
     if (tab === 'play' && PLAY.state) h += `<button class="btn sm ghost" data-act="pl-quit">Leave</button>`;
     t.innerHTML = h;
   }
@@ -1807,6 +1839,7 @@
     new MutationObserver(() => COACH.update()).observe($('#sheetBack'), { attributes: true, attributeFilter: ['hidden'] });
     new MutationObserver(() => COACH.update()).observe($('#v-play'), { childList: true });
   }
+  logSync();
   setTab(tab, true);
   if (tour && PLAY.tutorial && PLAY.state && tour.saved()) tour.resume();
   // A new deploy reloads the page by itself only when nothing would be lost.
