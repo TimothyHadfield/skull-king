@@ -40,6 +40,26 @@ test('a table is rated at its strongest computer', () => {
   assert.strictEqual(SKP.tableLevel(['easy', 'hard', 'medium']), 'hard');
   assert.strictEqual(SKP.tableLevel(['easy', 'easy']), 'easy');
   assert.strictEqual(SKP.tableLevel([]), null);
+  // an all-Expert table must rate (a null level would break the challenge log)
+  assert.strictEqual(SKP.tableLevel(['expert', 'expert']), 'expert');
+  assert.strictEqual(SKP.tableLevel(['hard', 'expert', 'easy']), 'expert');
+  assert.ok(SKP.LEVELS.find(l => l.id === 'expert').rating >= SKP.LEVELS.find(l => l.id === 'hard').rating);
+});
+test('Captain counts a win at a Hard or an Expert table, not below', () => {
+  const cap = SKP.ACH.find(a => a.id === 'hard');
+  const c = level => ({ stats: { wins: 1 }, last: { won: true, level, extra: {} }, daily: {} });
+  assert.ok(cap.test(c('hard'))); assert.ok(cap.test(c('expert')));
+  assert.ok(!cap.test(c('medium')));
+});
+test('online rooms: an Expert seat plays as Hard (same move)', () => {
+  globalThis.SKAI = AI;
+  const G = require('../js/skgame.js');
+  const game = G.game;
+  let st = SK.newGame({ players: [{ name: 'A', kind: 'human' }, { name: 'B', kind: 'cpu', level: 'expert' }, { name: 'C', kind: 'cpu', level: 'hard' }], seed: 77, schedule: 'swift' });
+  const { mulberry } = require('../tools/strength.js');
+  const a = game.bot({ state: st }, 1, mulberry(3));
+  const b = AI.act(SK.view(st, 1), 1, 'hard', mulberry(3));
+  assert.deepStrictEqual(a, b);
 });
 test('a finished game: won/lost/draw from the engine, one result per game, bids hit counted', () => {
   let wins = 0, losses = 0;

@@ -10,15 +10,17 @@
   // progress.md). A seat-0 win share s against a fair share of 1/4 is read as a head-to-head score
   // p = s / (s + (1 - s) / 3); difference = 400·log10(p / (1 − p)), rounded to 10. Easy anchored at 1200.
   //   Medium 46% vs 3 Easy -> p 0.72 -> +160.   Hard 76% vs 3 Medium -> p 0.90 -> +390.
-  const LEVELS = [{ id: 'easy', name: 'Easy', rating: 1200 }, { id: 'medium', name: 'Medium', rating: 1360 }, { id: 'hard', name: 'Hard', rating: 1750 }];
-  const RANK = { easy: 0, medium: 1, hard: 2 };
+  //   Expert vs 3 frozen Hard (docs/expert-computer-plan.md gate run) -> EXPERT_DIFF.
+  const LEVELS = [{ id: 'easy', name: 'Easy', rating: 1200 }, { id: 'medium', name: 'Medium', rating: 1360 }, { id: 'hard', name: 'Hard', rating: 1750 }, { id: 'expert', name: 'Expert', rating: 1880 }];
+  const RANK = { easy: 0, medium: 1, hard: 2, expert: 3 };
 
   const won = c => !!(c.last && c.last.won);
   const ex = c => (c.last && c.last.extra) || {};
   const ACH = [
     { id: 'first', title: 'First win', desc: 'Win a game of Skull King', test: c => c.stats.wins >= 1 },
     { id: 'medium', title: 'First mate', desc: 'Win against Medium', test: c => won(c) && RANK[c.last.level] >= 1 },
-    { id: 'hard', title: 'Captain', desc: 'Win against Hard', test: c => won(c) && c.last.level === 'hard' },
+    // Expert tables count too (the plainest choice; an Expert achievement of its own is Tim's call).
+    { id: 'hard', title: 'Captain', desc: 'Win against Hard', test: c => won(c) && RANK[c.last.level] >= 2 },
     { id: 'perfect', title: 'Perfect voyage', desc: 'Hit every bid in a whole game', test: c => !ex(c).quit && ex(c).rounds >= 5 && ex(c).hits === ex(c).rounds },
     { id: 'zero', title: 'Lie low', desc: 'Bid 0 and make it with 8 or more cards', test: c => ex(c).bigZero >= 1 },
     { id: 'siren', title: 'Siren song', desc: 'Take the Skull King with a Mermaid', test: c => ex(c).siren >= 1 },

@@ -52,6 +52,11 @@ Gate runs on GitHub Actions (`.github/workflows/arena.yml`), merged reports in `
 | Phase 0 exploiters vs 3 hard1, 4p: zero / over / spoiler / baiter | 1,000 each | 5.3% / 2.6% / 6.6% / 19.4% |
 | Phase 1 tuning screen (seeds 500,000+): candidate vs 3 hard1, 4p, 2× budget: + bid model / + inference / + fitted policy | 1,000 each | 34.0% / 33.7% / 41.2% (38.1–44.3) |
 | Phase 1 tuning screen: Expert v1.0 config at 1× budget | 1,000 | 41.3% (38.2–44.4), gap +69.6 a game |
+| v1.0 gates: 4p / 2p / 6p vs hard1 | 4,000 / 2,000 / 2,000 | 40.4% / 60.6% / 33.5%, but hard1 vs 5 Experts 16.6% (14.9–18.2): **failed** |
+| **Expert v1.1 gates** (seeds 10,001+): Expert vs 3 hard1, 4p | 4,000 | **41.6% (40.1–43.2)** |
+| Expert v1.1 vs hard1, 2p / vs 5 hard1, 6p | 2,000 each | 61.5% (59.3–63.6) / 32.5% (30.4–34.5) |
+| hard1 vs 3 Expert v1.1 (4p) / vs 5 (6p) | 2,000 / 1,000 | 15.8% (14.2–17.4) / 11.2% (9.2–13.2) |
+| Exploiters vs 3 Expert v1.1: zero / over / spoiler / baiter | 1,000 each | 3.0% / 0.9% / 4.3% / 14.9% |
 
 ## 5. Next step toward perfect
 1. Tune the rollout players by self-play (the `PARAMS` knobs, `SK_POLICY` env in Node) with paired runs of 300+ games each: the rollouts are Medium, and the search is only as good as its model of the table.

@@ -177,6 +177,22 @@ Decision (2026-12-15, after Tim asked whether feeding odds helps): every learned
 
 s9 is as strong against Hard and much stronger at its own table, so it became **Expert v1.1** (`expert@v1.1`, hash 4f5da4b0, `docs/strength/milestones/expert-v1.1.json`). All gates re-run on fresh gate seeds 10,001+ (none used before).
 
+**Expert v1.1 gates: ALL PASS** (Actions runs 49639211056, 49639278136 at 747f3cb; `docs/strength/2026-12-15-p1-v11-gates-a.json`, `-b.json`):
+
+| Gate | Games | Result | Needed |
+|---|---|---|---|
+| Strength 4p: Expert vs 3 hard1 | 4,000 | **41.6% (40.1–43.2)**, gap +79.2, bids hit 68.9% vs 57.7% | lower > 25% |
+| Strength 2p | 2,000 | **61.5% (59.3–63.6)** | lower > 50% |
+| Strength 6p | 2,000 | **32.5% (30.4–34.5)** | lower > 16.7% |
+| Real table 2p (mirror) | 2,000 | hard1 38.5% (36.4–40.7) | upper < 50% |
+| Real table 4p: hard1 vs 3 Experts | 2,000 | **15.8% (14.2–17.4)** | upper < 25% |
+| Real table 6p: hard1 vs 5 Experts | 1,000 | **11.2% (9.2–13.2)** | upper < 16.7% |
+| Exploiters vs 3 Experts, 4p: zero / over / spoiler / baiter | 1,000 each | 3.0% / 0.9% / 4.3% / 14.9% (worst upper 17.1) | upper < 25% |
+| Speed (WebKit 393 px, Worker pool 2, 81 real 4p/8p positions) | | worst play 490 ms, median 73, worst 8p deal wait 270 ms | ≤ 1.5 s / ≤ 3.0 s |
+| Fair play | | no-peek incl. Expert, label-swap, Hard = frozen copy move for move: pass | |
+
+Profile rating: 1750 + 400·log10(0.416/0.584 × 3) = **1880**.
+
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.
 - Phase 1 gates in total (4p 4,000–8,000, 2p 2,000–4,000, 6p 2,000–4,000, real tables 4p/6p, 4 exploiter tables) ≈ a few hundred CPU-hours at most → several runs of ≤ 10 jobs × 4 processes, spread out.

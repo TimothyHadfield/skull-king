@@ -26,6 +26,7 @@
   }
   const PLAYER_COLORS = ['#f0b354', '#6ea8fe', '#6ee7a8', '#f08c8c', '#c59bf5', '#5fd3d0', '#f5a3c7', '#b8c26b'];
   const CPU_NAMES = ['Anne', 'Edward', 'Grace', 'Henry', 'Mary', 'William', 'Ching'];
+  const LEVEL_IDS = ['easy', 'medium', 'hard', 'expert'];
 
   // Sound & effects (js/fx.js shared library + js/sfx.js for this game). All optional:
   // the switches live in Settings. Buttons with their own sound skip the generic tap.
@@ -61,7 +62,7 @@
   // The last "Play the computer" table (seats and levels), so it comes back next time.
   function setupOk(x) {
     return Array.isArray(x) && x.length >= 2 && x.length <= 8 && x[0] && x[0].kind === 'you' &&
-      x.slice(1).every(s => s && s.kind === 'cpu' && ['easy', 'medium', 'hard'].indexOf(s.level) >= 0);
+      x.slice(1).every(s => s && s.kind === 'cpu' && LEVEL_IDS.indexOf(s.level) >= 0);
   }
 
   // ---------------------------------------------------------- card faces
@@ -636,7 +637,7 @@
     from: () => PLAY.fxFrom || null,
   });
 
-  const LEVEL_NOTE = { easy: 'plays by feel', medium: 'counts cards', hard: 'simulates' };
+  const LEVEL_NOTE = { easy: 'plays by feel', medium: 'counts cards', hard: 'simulates', expert: 'simulates deeper' };
 
   function strengthNote() {
     return `<table class="res-table" style="font-size:13px"><tr><th>Level</th><th>Win share</th><th>vs</th></tr>${STRENGTH.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td class="muted">${r[2]}</td></tr>`).join('')}</table>
@@ -644,6 +645,8 @@
   }
   // Measured with tools/strength.js and tests/arena.js (see progress.md). Fair share with 4 players = 25%.
   const STRENGTH = [
+    ['Expert', '42%', '3 Hard (4000 games)'],
+    ['Hard', '16%', '3 Expert (2000 games)'],
     ['Hard', '78%', '3 Medium (109 games)'],
     ['Hard', '92%', '3 Easy (50 games)'],
     ['Medium', '46%', '3 Easy (1000 games)'],
@@ -1134,7 +1137,7 @@
     const seats = PLAY.setup.map((s, i) => {
       if (s.kind === 'you') return `<div class="seat"><span style="color:${PLAYER_COLORS[0]}">●</span><span class="nm">You</span></div>`;
       return `<div class="seat"><span style="color:${PLAYER_COLORS[i % 8]}">●</span><span class="nm">${CPU_NAMES[(i - 1) % 7]}</span>
-        <div class="seg" style="width:210px">${['easy', 'medium', 'hard'].map(l => `<button data-act="pl-level" data-i="${i}" data-l="${l}" class="${s.level === l ? 'on' : ''}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
+        <div class="seg" style="flex:none">${LEVEL_IDS.map(l => `<button data-act="pl-level" data-i="${i}" data-l="${l}" class="${s.level === l ? 'on' : ''}" style="padding:0 6px">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
         <button class="xbtn" data-act="pl-del" data-i="${i}" ${PLAY.setup.length <= 2 ? 'disabled' : ''} aria-label="Remove" style="height:38px">×</button></div>`;
     }).join('');
     const rules = [SK.SCHEDULES[S.schedule].name, S.scoring === 'rascal' ? 'Rascal' + (S.cannonball ? ' + Cannonball' : '') : 'Standard scoring']
@@ -1144,7 +1147,7 @@
       <div class="seat-list scroll" style="flex:0 1 auto">${seats}</div>
       ${PF() ? PF().challengeHTML() : ''}
       <div class="row"><button class="btn grow" data-act="pl-add" ${PLAY.setup.length >= 8 ? 'disabled' : ''}>Add computer</button><button class="btn primary grow" data-act="pl-start">Deal</button></div>
-      <div class="row muted" style="font-size:12.5px;gap:6px">Easy plays by feel · Medium counts cards · Hard simulates <span style="margin-left:auto;white-space:nowrap">How strong?</span> ${q('strength')}</div>
+      <div class="row muted" style="font-size:12.5px;gap:6px">Easy plays by feel · Medium counts cards · Hard simulates · Expert simulates deeper <span style="margin-left:auto;white-space:nowrap">How strong?</span> ${q('strength')}</div>
       ${PLAY.setup.length === 2 && S.ghost ? `<div class="muted" style="font-size:12.5px">Two players: Graybeard's ghost hand joins. ${q('ghost')}</div>` : ''}
       ${window.Profile ? `<div class="row pl-more"><button class="btn sm grow pf-open" data-act="pl-stats">${window.Profile.avatarSVG(window.Profile.avatar, 22)}My stats</button><button class="btn sm grow" data-act="pl-daily">${dailyDone() ? 'Daily ✓' : 'Daily game'}</button>${window.COACH ? '<button class="btn sm grow" data-act="pl-rules">Rules</button>' : ''}</div>` : ''}
 
@@ -1503,10 +1506,18 @@
       PLAY.timer = setTimeout(() => { if (PLAY.state === st) { if (sheetOpen) closeSheet(); applyAction({ type: 'next' }); afterChange(); } }, 900);
       return;
     }
-    const seats = cpuSeats(st);
+    let seats = cpuSeats(st);
     if (!seats.length) return;
     const gen = PLAY.gen;
     const wait = AUTO ? 20 : st.phase === 'bid' || st.phase === 'cannon' ? 350 : delay();
+    // Expert seats think in Web Workers: at the deal every Expert's bid is asked for at once and
+    // worked out while you choose yours; in play the card lands once both the thinking and the
+    // usual pause are over. Answers for a table that has moved on (Undo, Leave, New) are dropped.
+    const xs = seats.filter(p => seatLevel(p) === 'expert' && !(AUTO && p === PLAY.me));
+    if (xs.length) {
+      if (st.phase === 'bid' || st.phase === 'cannon') { xs.forEach(p => askExpert(st, p, gen, wait)); seats = seats.filter(p => xs.indexOf(p) < 0); if (!seats.length) return; }
+      else if (xs.indexOf(seats[0]) >= 0) { askExpert(st, seats[0], gen, wait); return; }
+    }
     PLAY.timer = setTimeout(() => {
       if (gen !== PLAY.gen || PLAY.state !== st) return;
       if (st.phase === 'bid' || st.phase === 'cannon') {
@@ -1522,6 +1533,31 @@
       }
       afterChange();
     }, wait);
+  }
+
+  // One Expert decision through the workers (js/expert-client.js); Hard plays the seat if they fail.
+  let XC = null;
+  const xAsked = new Set();
+  function expertClient() {
+    if (!XC && window.SKExpertClient) XC = window.SKExpertClient.make({ AI, url: 'js/expert-worker.js?v=1&engine=13&ai=22', size: 2 });
+    return XC;
+  }
+  function askExpert(st, p, gen, wait) {
+    const together = st.phase === 'bid' || st.phase === 'cannon';
+    const key = gen + ':' + (together ? st.round + st.phase : st.seq) + ':' + p;
+    if (xAsked.has(key)) return;
+    if (xAsked.size > 200) xAsked.clear();
+    xAsked.add(key);
+    const still = () => gen === PLAY.gen && !!PLAY.state && (together
+      ? PLAY.state.round === st.round && PLAY.state.phase === st.phase && SK.whoActs(PLAY.state).indexOf(p) >= 0
+      : PLAY.state === st);
+    const t0 = Date.now(), view = SK.view(st, p);
+    const c = expertClient();
+    const ask = c ? c.move(view, p) : Promise.resolve({ a: AI.act(view, p, 'expert') });
+    ask.then(r => {
+      if (!still() || !r || !r.a) return;
+      setTimeout(() => { if (still() && applyAction(r.a)) afterChange(); }, Math.max(0, wait - (Date.now() - t0)));
+    });
   }
 
   // Study: evaluate my options in the background when it's my turn.
