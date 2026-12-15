@@ -1,0 +1,15 @@
+Skull King site: credits for ideas used by the computer players (no code was copied).
+
+Ideas
+- eliot-christon/skull-king-bots (Apache-2.0), https://github.com/eliot-christon/skull-king-bots :
+  bot styles that inspired the exploiter test bots in tests/exploiters.js (rewritten in JavaScript).
+
+Papers and theses behind the Hard and Expert computers
+- Rebstock, Solinas, Buro, Sturtevant, "Policy Based Inference in Trick-Taking Card Games" (2019), arXiv:1905.10911
+- Solinas, Rebstock, Sturtevant, Buro, "History Filtering in Imperfect Information Games" (2023), arXiv:2311.14651
+- Cazenave, Ventos, "The alpha-mu Search Algorithm for the Game of Bridge" (2019), arXiv:1911.07960
+- Deep Q-learning for the card game Wizard (2022), arXiv:2205.13834
+- Snelleman, Oh Hell agents (Leiden thesis, 2020)
+- Sievers, Helmert, "A Doppelkopf Player Based on UCT" (KI 2015)
+
+Skull King is a game by Grandpa Beck's Games. This site uses original card art and its own rules text.

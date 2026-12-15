@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1117">
+<title>Skull King · Expert speed test</title>
+<link rel="stylesheet" href="css/app.css?v=21">
+<style>
+  body { padding: 16px; }
+  .sp { max-width: 520px; margin: 0 auto; }
+  .sp table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+  .sp td { padding: 4px 0; } .sp td.num { text-align: right; }
+</style>
+<script src="js/engine.js?v=13"></script>
+<script src="js/ai.js?v=22"></script>
+<script src="js/expert-client.js?v=1"></script>
+</head>
+<body>
+<!-- Expert speed test (docs/expert-computer-plan.md, phase 1): times real Expert decisions in the same Web Workers the
+     game uses, on whatever device opens this page. Positions come from fixed computer games, so every device times the
+     same decisions. A deal = every other seat's bid asked at once, as the game does. -->
+<div class="sp panel">
+  <div style="font-weight:700;font-size:17px">Expert speed test</div>
+  <div class="muted" id="dev" style="font-size:12.5px;margin-top:4px"></div>
+  <button class="btn primary wide" id="go" style="margin-top:12px">Start</button>
+  <div class="muted" id="prog" style="margin-top:8px;font-size:13.5px"></div>
+  <table id="out" hidden>
+    <tr><td>Plays timed</td><td class="num" id="n"></td></tr>
+    <tr><td>Play, typical (median)</td><td class="num" id="p50"></td></tr>
+    <tr><td>Play, 95% under</td><td class="num" id="p95"></td></tr>
+    <tr><td>Play, slowest</td><td class="num" id="max"></td></tr>
+    <tr><td>Play limit</td><td class="num">1500 ms</td></tr>
+    <tr><td>Deals timed (8 players)</td><td class="num" id="nd"></td></tr>
+    <tr><td>Longest wait at a deal</td><td class="num" id="deal"></td></tr>
+    <tr><td>Deal limit</td><td class="num">3000 ms</td></tr>
+  </table>
+</div>
+<script>
+'use strict';
+(function () {
+  const SK = window.SK, AI = window.SKAI;
+  const WORKER = 'js/expert-worker.js?v=1&engine=13&ai=22';
+  const POOL = 2;
+  const $ = s => document.querySelector(s);
+  $('#dev').textContent = navigator.userAgent.replace(/^Mozilla\/5\.0 /, '');
+  function mulberry(seed) { return function () { let t = (seed = (seed + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  // fixed games played by Medium computers; seat 0's plays and every round's bids by the other seats are collected
+  function positions(n, seed) {
+    const plays = [], deals = [];
+    let st = SK.newGame({ players: Array.from({ length: n }, (x, i) => ({ name: 'P' + i, kind: 'cpu', level: 'medium' })), seed });
+    const r = mulberry(seed);
+    let last = -1;
+    while (st.phase !== 'over') {
+      if (st.phase === 'roundEnd') { st = SK.apply(st, { type: 'next' }); continue; }
+      if (st.phase === 'bid' && st.round !== last) { last = st.round; deals.push(SK.whoActs(st).filter(p => p !== 0).map(p => ({ v: SK.view(st, p), p }))); }
+      const p = SK.whoActs(st)[0], v = SK.view(st, p);
+      if (st.phase === 'play' && p === 0) plays.push(v);
+      st = SK.apply(st, AI.act(v, p, 'medium', r));
+    }
+    return { plays, deals };
+  }
+  const q = (a, f) => a[Math.min(a.length - 1, Math.floor(f * a.length))];
+  $('#go').addEventListener('click', async () => {
+    $('#go').disabled = true; $('#out').hidden = true; $('#prog').textContent = 'Preparing…';
+    await new Promise(r => setTimeout(r, 30));
+    const p4 = positions(4, 4401), p8 = positions(8, 8801);
+    const plays = p4.plays.concat(p8.plays), deals = p8.deals;
+    const XC = window.SKExpertClient.make({ AI, url: WORKER, size: POOL, timeoutMs: 60000, capMs: 60000 });
+    const times = [], waits = [];
+    let fell = 0;
+    for (let i = 0; i < plays.length; i++) {
+      const r = await XC.move(plays[i], 0); if (r.by !== 'expert') fell++; times.push(r.ms);
+      if (i % 10 === 0) $('#prog').textContent = `Timing play ${i + 1} of ${plays.length}…`;
+    }
+    for (let i = 0; i < deals.length; i++) {
+      $('#prog').textContent = `Timing deal ${i + 1} of ${deals.length}…`;
+      const t0 = performance.now();
+      const rs = await Promise.all(deals[i].map(d => XC.move(d.v, d.p)));
+      rs.forEach(r => { if (r.by !== 'expert') fell++; });
+      waits.push(performance.now() - t0);
+    }
+    XC.terminate();
+    times.sort((a, b) => a - b); waits.sort((a, b) => a - b);
+    const ms = x => Math.round(x) + ' ms';
+    $('#n').textContent = times.length; $('#p50').textContent = ms(q(times, 0.5)); $('#p95').textContent = ms(q(times, 0.95)); $('#max').textContent = ms(times[times.length - 1]);
+    $('#nd').textContent = waits.length; $('#deal').textContent = ms(waits[waits.length - 1]);
+    const ok = times[times.length - 1] <= 1500 && waits[waits.length - 1] <= 3000 && !fell;
+    $('#out').hidden = false; $('#prog').textContent = fell ? 'The worker failed ' + fell + ' times.' : ok ? 'Within the limits.' : 'Over the limit.';
+    $('#go').disabled = false; $('#go').textContent = 'Run again';
+    window.__speed = { plays: times.length, p50: q(times, 0.5), p95: q(times, 0.95), max: times[times.length - 1], deals: waits.length, dealMax: waits[waits.length - 1], fell };
+  });
+})();
+</script>
+</body>
+</html>

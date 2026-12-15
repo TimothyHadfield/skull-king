@@ -712,6 +712,18 @@
   // INFER: Hard's inference settings (scale/shift turn expected tricks into the
   // trick count a hand "fits"; Hard: ×1.15, as Medium bids).
   const INFER = { on: true, sigma: 0.9, floor: 0.06, tries: 3, scale: BID_SCALE, shift: 0 };
+  // With inf.lin (Expert: its opponent bid model), a hand "fits" the tricks a player
+  // still needs when a fresh round of that many cards with this hand would be bid
+  // that way; otherwise (Hard) expected tricks x scale + shift.
+  const IX = new Float64Array(16);
+  function linFit(S, q, lin) {
+    const L = S.hl[q], b = L <= 3 ? 'a' : L <= 6 ? 'b' : 'c';
+    const w = lin[(S.ghost >= 0 ? 2 : S.n) + ':' + b] || lin['*:' + b];
+    IX.fill(0); IX[0] = 1; IX[1] = L;
+    for (let i = 0; i < L; i++) IX[FEAT_OF[S.hand[q * HS + i]]]++;
+    let s = 0; for (let i = 0; i < 16; i++) s += w[i] * IX[i];
+    return s;
+  }
   function worldWeight(S, me, inf) {
     let w = 1;
     const left = S.cards - S.tricksDone;
@@ -719,7 +731,7 @@
       if (q === me || q === S.ghost) continue;
       const need = S.bids[q] - S.won[q];
       if (need < 0 || need > left) continue; // already off its bid: the hand says nothing
-      const d = expLead(S, q) * inf.scale + inf.shift - need;
+      const d = (inf.lin ? linFit(S, q, inf.lin) : expLead(S, q) * inf.scale + inf.shift) - need;
       w *= inf.floor + (1 - inf.floor) * Math.exp(-d * d / (2 * inf.sigma * inf.sigma));
     }
     return w;
@@ -895,12 +907,33 @@
     fake.turn = fake.order[0];
     return { humans, ghost, n, cards, deckCounts: countsOf(deck), rest: deck.filter(id => !handSet.has(id)), hand: spec.hand.slice(), fake };
   }
-  // How another seat bids in the study (cfg.oppBid; null = like Medium).
+  // Hand features for the opponent bid model: 1, cards, then counts of Skull King, mermaids,
+  // pirates (+Tigress), escapes (+Loot), Kraken, Whale, black 1-7 / 8-11 / 12-14,
+  // coloured 1-7 / 8-10 / 11-12 / 13 / 14.
+  const NF = 16;
+  const FEAT_OF = new Int8Array(NC);
+  for (let id = 0; id < NC; id++) {
+    const c = CARDS[id];
+    FEAT_OF[id] = c.k === 'sk' ? 2 : c.k === 'mer' ? 3 : (c.k === 'pir' || c.k === 'tig') ? 4 : (c.k === 'esc' || c.k === 'loot') ? 5 : c.k === 'kra' ? 6 : c.k === 'wha' ? 7
+      : c.s === 0 ? (c.r <= 7 ? 8 : c.r <= 11 ? 9 : 10) : (c.r <= 7 ? 11 : c.r <= 10 ? 12 : c.r <= 12 ? 13 : c.r === 13 ? 14 : 15);
+  }
+  function handFeatures(h, cards, x) {
+    x = x || new Float64Array(NF);
+    x.fill(0); x[0] = 1; x[1] = cards;
+    for (let i = 0; i < h.length; i++) x[FEAT_OF[h[i]]]++;
+    return x;
+  }
+  const cardsBucket = c => (c <= 3 ? 'a' : c <= 6 ? 'b' : 'c');
+  const FX = new Float64Array(NF);
+  // How another seat bids in the study (cfg.oppBid). null = like Medium (expected
+  // tricks x 1.15); { lin: { "<players>:<a|b|c>": [16 weights] } } = a linear model of
+  // the hand's card counts, fitted to how frozen Hard bids (tools/fit-oppbid.js).
   function oppBidOf(model, h, t) {
     if (!model) return mediumBid(h, t.humans - 1, t.cards, t.deckCounts);
-    const ab = model[t.humans] || model['*'];
-    const E = expectedTricksCounts(h, t.humans - 1, t.cards, t.deckCounts);
-    return Math.max(0, Math.min(t.cards, Math.round(ab[0] * E + ab[1])));
+    const w = model.lin[t.humans + ':' + cardsBucket(t.cards)] || model.lin['*:' + cardsBucket(t.cards)];
+    handFeatures(h, t.cards, FX);
+    let s = 0; for (let i = 0; i < NF; i++) s += w[i] * FX[i];
+    return Math.max(0, Math.min(t.cards, Math.round(s)));
   }
   // Deal one random world for that table into Sim T.
   function bidDeal(t, rand, T, model) {
@@ -1151,7 +1184,7 @@
     simFromState, simPlay, simScore, rollout, mediumChoice, easyChoice,
     expectedTricksCounts, mediumBid, determinize, evaluatePlays, bidStudy, bidStudyClassic, searchBid, beforeCount,
     Sim, simLoad, simAdd, simCopy, simScoreF, rollOutF, choose, resolveF, noneOfF, expLead, PARAMS, HARD, INFER,
-    CONFIG, makeConfig, configHash, multOf, tagOf, cfgOf, oppBidOf, worldWeight, worldSampler,
+    CONFIG, makeConfig, configHash, multOf, tagOf, cfgOf, oppBidOf, worldWeight, worldSampler, handFeatures, cardsBucket, NF,
     lastResult: () => ({ w: R_w, wi: R_wi, how: R_how, bonus: R_bonus, next: R_next }), lastChoice: () => ({ id: CH_id, as: CH_as }),
     decideBid, decideCannon, decidePlay, decideAbility, act, cardOdds, unbeatenChance,
   };
