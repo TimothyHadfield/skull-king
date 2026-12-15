@@ -12,6 +12,7 @@ const AI = require('../js/ai.js');
 const H = require('../tests/hard-2026-12.js');
 const { mulberry } = require('../tests/arena.js');
 
+let BIDDER = (spec, rand) => H.searchBid(spec, rand);
 function sample(N, seed, out) {
   const rand = mulberry(seed);
   const deck = SK.deckIds({}), deckCounts = AI.countsOf(deck);
@@ -21,7 +22,7 @@ function sample(N, seed, out) {
     const c = 1 + Math.floor(rand() * maxC);
     const d = deck.slice(); SK.shuffle(d, rand);
     const hand = d.slice(0, c), before = Math.floor(rand() * n);
-    const bid = H.searchBid({ hand, players: n, before, opts: {}, scoring: 'sk', ghost: true }, rand);
+    const bid = BIDDER({ hand, players: n, before, opts: {}, scoring: 'sk', ghost: true }, rand);
     const E = AI.expectedTricksCounts(hand, n - 1, c, deckCounts);
     fs.appendFileSync(out, JSON.stringify({ n, c, before, hand, E: +E.toFixed(4), bid, med: AI.mediumBid(hand, n - 1, c, deckCounts) }) + '\n');
   }
@@ -98,6 +99,8 @@ if (require.main === module) {
     if (oi >= 0) fs.writeFileSync(argv[oi + 1], JSON.stringify(lin.model) + '\n');
   } else {
     const oi = argv.indexOf('--out');
+    const bi = argv.indexOf('--bidder');   // --bidder expert: sample Expert's own bids instead of frozen Hard's
+    if (bi >= 0 && argv[bi + 1] === 'expert') BIDDER = (spec, rand) => AI.searchBid(spec, rand, AI.CONFIG.expert);
     sample(+argv[0] || 1000, +argv[1] || 1000000, oi >= 0 ? argv[oi + 1] : 'oppbid.jsonl');
   }
 }
