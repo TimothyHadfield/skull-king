@@ -58,7 +58,8 @@
     bot(ctx, seat, rng) {
       const st = ctx.state || merge(ctx.pub, ctx.mine, seat);
       const level = (st.players[seat] && st.players[seat].level) || 'medium';
-      return AI.act(SK.view(st, seat), seat, level, rng);
+      // Online rooms run computers on the host's main thread: an Expert seat plays as Hard there (v1).
+      return AI.act(SK.view(st, seat), seat, level === 'expert' ? 'hard' : level, rng);
     },
     isOver(st) { return st.phase === 'over'; },
   };

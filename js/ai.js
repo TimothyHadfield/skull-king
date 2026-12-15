@@ -10,7 +10,12 @@
  *   hard   - Monte Carlo: deals the unseen cards many ways (respecting suits a
  *            player has shown they are out of), plays each option out to the end
  *            of the round with medium players, and keeps the best average score.
- * The bid advisor is the same Monte Carlo used for hard's bid.
+ *   expert - the same search with its own config (CONFIG.expert): tuned rollout
+ *            players and inference, a model of how the others bid, and a bigger
+ *            fixed work budget per player count (docs/expert-computer-plan.md).
+ * The bid advisor, Hint and Study use Hard's config (CONFIG.hard). Configs are
+ * never shared: tuning Expert can't move Hard or the advisor
+ * (tests/hard-frozen.test.js plays Hard move for move against a frozen copy).
  */
 (function (root) {
   'use strict';
@@ -235,9 +240,8 @@
     }
     return E;
   }
-  // Tuned with tools/strength.js (medium vs medium, see progress.md). SK_BIDSCALE
-  // overrides it in Node for tuning runs.
-  const BID_SCALE = (typeof process !== 'undefined' && process.env && +process.env.SK_BIDSCALE) || 1.15;
+  // Tuned with tools/strength.js (medium vs medium, see progress.md).
+  const BID_SCALE = 1.15;
   function mediumBid(hand, others, cards, deckCounts) {
     const E = expectedTricksCounts(hand, others, cards, deckCounts);
     return Math.max(0, Math.min(cards, Math.round(E * BID_SCALE)));
@@ -555,19 +559,17 @@
   }
 
   // ------------------------------------------------- the rollout player
-  // How every seat plays inside Hard's simulations: Medium's card counting,
-  // with its knobs tuned by self-play (tests/arena.js) and two extra ideas:
-  // a player who already has its tricks will duck, so its cards threaten less;
-  // and the ghost only ever turns over one card. PARAMS:
+  // How every seat plays inside the simulations: Medium's card counting with
+  // knobs (a policy array; Hard's are Medium's own values, never tuned; Expert's
+  // are tuned on the fast simulator) and two extra ideas: a player who already
+  // has its tricks will duck, so its cards threaten less; and the ghost only
+  // ever turns over one card. Policy array P:
   //  0 win now if the best chance is at least this   1 how much a strong card is saved (needs tricks)
   //  2 the same when every trick left is needed      3 cost of throwing an escape when it can't win
   //  4 weight of "might win by accident" when dumping 5 how close to the safest card counts as safe
   //  6 threat of cards held by players who want no more tricks (1 = same as anyone)
   //  7 ghost pile counted whole (1) or as its one next card (0)
-  const PARAMS = [0.35, 0.3, 0.02, 0.25, 0.5, 0.03, 1, 1];
-  if (typeof process !== 'undefined' && process.env && process.env.SK_POLICY) {
-    try { const a = JSON.parse(process.env.SK_POLICY); for (let i = 0; i < a.length; i++) if (a[i] != null) PARAMS[i] = a[i]; } catch (e) { /* tuning only */ }
-  }
+  const PARAMS = [0.35, 0.3, 0.02, 0.25, 0.5, 0.03, 1, 1]; // Hard's (frozen: see CONFIG below)
   const O_ID = new Uint8Array(40), O_AS = new Uint8Array(40), O_PW = new Float64Array(40), O_POW = new Float64Array(40);
   let CH_id = 0, CH_as = 0;
   function powerF(id, as) {
@@ -707,32 +709,43 @@
   // player still has to do: someone who needs 3 more tricks more likely holds
   // strong cards, someone who needs none more likely holds weak ones. Uses only
   // what the seat can see (bids, tricks won, hand sizes, cards played).
-  const INFER = { on: true, sigma: 0.9, floor: 0.06, tries: 3 };
-  if (typeof process !== 'undefined' && process.env && process.env.SK_INFER) {
-    try { Object.assign(INFER, JSON.parse(process.env.SK_INFER)); } catch (e) { /* tuning only */ }
+  // INFER: Hard's inference settings (scale/shift turn expected tricks into the
+  // trick count a hand "fits"; Hard: ×1.15, as Medium bids).
+  const INFER = { on: true, sigma: 0.9, floor: 0.06, tries: 3, scale: BID_SCALE, shift: 0 };
+  // With inf.lin (Expert: its opponent bid model), a hand "fits" the tricks a player
+  // still needs when a fresh round of that many cards with this hand would be bid
+  // that way; otherwise (Hard) expected tricks x scale + shift.
+  const IX = new Float64Array(16);
+  function linFit(S, q, lin) {
+    const L = S.hl[q], b = L <= 3 ? 'a' : L <= 6 ? 'b' : 'c';
+    const w = lin[(S.ghost >= 0 ? 2 : S.n) + ':' + b] || lin['*:' + b];
+    IX.fill(0); IX[0] = 1; IX[1] = L;
+    for (let i = 0; i < L; i++) IX[FEAT_OF[S.hand[q * HS + i]]]++;
+    let s = 0; for (let i = 0; i < 16; i++) s += w[i] * IX[i];
+    return s;
   }
-  function worldWeight(S, me) {
+  function worldWeight(S, me, inf) {
     let w = 1;
     const left = S.cards - S.tricksDone;
     for (let q = 0; q < S.n; q++) {
       if (q === me || q === S.ghost) continue;
       const need = S.bids[q] - S.won[q];
       if (need < 0 || need > left) continue; // already off its bid: the hand says nothing
-      const d = expLead(S, q) * BID_SCALE - need;
-      w *= INFER.floor + (1 - INFER.floor) * Math.exp(-d * d / (2 * INFER.sigma * INFER.sigma));
+      const d = (inf.lin ? linFit(S, q, inf.lin) : expLead(S, q) * inf.scale + inf.shift) - need;
+      w *= inf.floor + (1 - inf.floor) * Math.exp(-d * d / (2 * inf.sigma * inf.sigma));
     }
     return w;
   }
   // Returns a function that loads the next sampled world into Sim T.
-  function worldSampler(st, me, rand, T) {
+  function worldSampler(st, me, rand, T, inf) {
     let cur = null, curW = 0;
-    const infer = INFER.on && st.phase !== 'bid';
+    const infer = inf.on && st.phase !== 'bid';
     return function next() {
       if (!infer) { simLoad(T, st, determinize(st, me, rand)); return; }
-      for (let k = cur ? 0 : -4; k < INFER.tries; k++) { // a few extra tries before the first world
+      for (let k = cur ? 0 : -4; k < inf.tries; k++) { // a few extra tries before the first world
         const h = determinize(st, me, rand);
         simLoad(T, st, h);
-        const w = worldWeight(T, me);
+        const w = worldWeight(T, me, inf);
         if (!cur || w >= curW || rand() * curW < w) { cur = h; curW = w; }
       }
       simLoad(T, st, cur);
@@ -743,12 +756,18 @@
   // Tries every option in many sampled worlds, the same worlds for each option,
   // and stops spending time on options that are clearly behind.
   // vals[o][s] = result of option o in world s. Returns how many worlds ran.
+  // A page safety net only: when DEADLINE (ms, performance.now) is set, the race
+  // stops at the next check after it and keeps the best so far. Never set in tests
+  // or the arena, so their results don't depend on machine speed.
+  let DEADLINE = 0;
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   function race(nOpt, maxWorlds, maxRuns, minWorlds, runOne, alive, vals, cnt) {
     let s = 0, runs = 0, nAlive = nOpt;
     for (let o = 0; o < nOpt; o++) { alive[o] = 1; cnt[o] = 0; }
     while (s < maxWorlds && (runs < maxRuns || s < minWorlds) && nAlive > 1) {
       for (let o = 0; o < nOpt; o++) if (alive[o]) { vals[o][s] = runOne(o, s); cnt[o]++; runs++; }
       s++;
+      if (DEADLINE && (s & 7) === 0 && nowMs() > DEADLINE) break;
       if (s >= 16 && (s & 7) === 0) {
         let best = -1, bm = -Infinity;
         for (let o = 0; o < nOpt; o++) {
@@ -770,11 +789,87 @@
 
   // Work per decision, in simulated card plays (set so the slowest decision takes
   // about a quarter of a second on a laptop; see docs/ai-strength.md).
-  const HARD = { plays: 160000, maxWorlds: 1200, minWorlds: 24, bidPlays: 260000, bidMaxWorlds: 1500 };
-  if (typeof process !== 'undefined' && process.env && process.env.SK_HARD) {
-    try { Object.assign(HARD, JSON.parse(process.env.SK_HARD)); } catch (e) { /* tuning only */ }
-  }
+  const HARD = { plays: 160000, maxWorlds: 1200, minWorlds: 24, bidPlays: 260000, bidMaxWorlds: 1500, cannonDeals: 300 };
   const SIM_T = new Sim(), SIM_W = new Sim();
+
+  // ------------------------------------------------------------ configs
+  // One object per searching level. Hard's (also the advisor's, Hint's and
+  // Study's) is frozen; Expert's is its own. A config:
+  //   policy  rollout knobs (see PARAMS)      infer  inference settings (see INFER)
+  //   work    budget at multiplier 1          mult   budget multiplier by player count (people at the table)
+  //   oppBid  how the others bid in the bid study: null = like Medium (expected tricks x 1.15),
+  //           else { "<players>": [a, b] } -> round(a * expected tricks + b) ("*" = any other count)
+  //   tag     build tag written in arena rows and the game log
+  // Expert's model of how a hand is bid (and read in play): ridge weights on
+  // handFeatures() per "<players>:<hand size 1-3 a | 4-6 b | 7-10 c>", fitted to
+  // 13,000 bids Expert v1.0 made on random hands (tools/fit-oppbid.js --bidder expert,
+  // seeds 3,000,000+). v1.0's model (fitted to frozen Hard's bids) is kept in
+  // docs/strength/milestones/expert-v1.0.json; it lost the 6-player real-table gate.
+  const OPP_LIN_V2 = {
+    '*:a': [0.0711, 0.305, 0.6888, 0.6479, 0.5836, -0.3532, 0, 0, -0.0624, 0.123, 0.376, -0.3623, -0.3405, -0.3239, -0.3469, -0.3251],
+    '*:b': [0.0856, 0.3338, 0.9271, 0.585, 0.5761, -0.464, 0, 0, -0.0462, 0.0542, 0.3649, -0.4168, -0.3759, -0.3329, -0.2425, -0.2953],
+    '*:c': [-0.5934, 0.4658, 1.1362, 0.6894, 0.5447, -0.5828, 0, 0, -0.088, 0.0804, 0.3366, -0.4769, -0.38, -0.3265, -0.2345, -0.2328],
+    '2:a': [0.0569, 0.4754, 0.7898, 0.5428, 0.4191, -0.5542, 0, 0, 0.2841, 0.5194, 0.544, -0.5103, -0.4989, -0.4324, -0.3349, -0.293],
+    '2:b': [-0.254, 0.5986, 0.785, 0.7057, 0.4614, -0.7658, 0, 0, 0.2934, 0.3826, 0.5973, -0.5655, -0.4035, -0.3517, -0.2993, -0.2409],
+    '2:c': [-0.3146, 0.6108, 0.802, 0.6962, 0.6195, -0.9344, 0, 0, 0.1377, 0.3911, 0.6012, -0.5729, -0.3991, -0.314, -0.2772, -0.1393],
+    '3:a': [0.0958, 0.4125, 0.5948, 0.5379, 0.4128, -0.4819, 0, 0, 0.2151, 0.5106, 0.5868, -0.4817, -0.4485, -0.3531, -0.4399, -0.2404],
+    '3:b': [-0.1714, 0.5431, 0.781, 0.704, 0.526, -0.6944, 0, 0, 0.0814, 0.3255, 0.6109, -0.5819, -0.4614, -0.3308, -0.2144, -0.2027],
+    '3:c': [0.1163, 0.5075, 0.9873, 0.679, 0.4849, -0.6926, 0, 0, 0, 0.2185, 0.5324, -0.5355, -0.4177, -0.259, -0.168, -0.3217],
+    '4:a': [0.1121, 0.3258, 0.6223, 0.6811, 0.5782, -0.3735, 0, 0, -0.1074, 0.3908, 0.5906, -0.3994, -0.3835, -0.4481, -0.3834, -0.442],
+    '4:b': [0.0952, 0.3813, 0.8629, 0.6013, 0.6378, -0.5133, 0, 0, -0.033, 0.1746, 0.5391, -0.5084, -0.3874, -0.3816, -0.3036, -0.3071],
+    '4:c': [0.2686, 0.4148, 1.1143, 0.683, 0.5912, -0.6549, 0, 0, -0.1186, 0.14, 0.56, -0.5704, -0.4413, -0.3751, -0.2817, -0.2315],
+    '5:a': [0.0565, 0.2909, 0.6632, 0.734, 0.6007, -0.319, 0, 0, -0.2478, 0.0393, 0.4663, -0.3324, -0.3234, -0.3574, -0.3063, -0.3263],
+    '5:b': [0.1196, 0.3017, 0.9681, 0.588, 0.6658, -0.4105, 0, 0, -0.1246, 0.0751, 0.3764, -0.4215, -0.4, -0.3674, -0.3299, -0.3179],
+    '5:c': [0.4144, 0.3361, 1.355, 0.7184, 0.7031, -0.5124, 0, 0, -0.1645, -0.0859, 0.2257, -0.5315, -0.4505, -0.434, -0.3139, -0.1734],
+    '6:a': [0.0363, 0.2536, 0.6692, 0.5911, 0.6646, -0.2647, 0, 0, -0.2491, -0.1318, 0.3212, -0.2983, -0.2769, -0.2614, -0.3103, -0.1999],
+    '6:b': [0.1652, 0.2475, 0.9471, 0.5816, 0.638, -0.3357, 0, 0, -0.1933, 0.001, 0.2065, -0.3745, -0.3354, -0.3659, -0.3292, -0.1928],
+    '6:c': [0.3384, 0.2666, 1.4199, 0.7878, 0.5575, -0.3704, 0, 0, -0.2048, -0.2105, 0.0749, -0.3903, -0.4301, -0.4022, -0.3251, -0.24],
+    '7:a': [0.0715, 0.2102, 0.7368, 0.7373, 0.6448, -0.2567, 0, 0, -0.2545, -0.179, 0.0546, -0.2475, -0.2485, -0.243, -0.241, -0.293],
+    '7:b': [-0.0139, 0.2277, 1.1048, 0.3701, 0.5155, -0.3703, 0, 0, -0.1392, -0.0405, 0.1423, -0.289, -0.2981, -0.2283, -0.2209, -0.3187],
+    '7:c': [0.0656, 0.236, 1.346, 0.72, 0.4557, -0.373, 0, 0, -0.2284, -0.2027, -0.0375, -0.3072, -0.3078, -0.2855, -0.2279, -0.3156],
+    '8:a': [0.083, 0.1835, 0.7304, 0.6113, 0.6276, -0.2261, 0, 0, -0.2303, -0.1889, 0.0483, -0.2239, -0.2443, -0.2094, -0.2532, -0.258],
+    '8:b': [0.1782, 0.1663, 1.0491, 0.4973, 0.3828, -0.2304, 0, 0, -0.1432, -0.17, 0.0344, -0.2492, -0.2582, -0.2646, -0.234, -0.2477],
+    '8:c': [-0.2682, 0.2536, 1.2614, 0.6142, 0.4084, -0.2376, 0, 0, -0.257, -0.1382, -0.1505, -0.2964, -0.2396, -0.2542, -0.3224, -0.1344],
+  };
+  const CONFIG = {
+    hard: Object.freeze({ tag: 'hard@2026-12', policy: Object.freeze(PARAMS), infer: Object.freeze(INFER), work: Object.freeze(HARD), mult: null, oppBid: null }),
+    // Expert v1.1 = screening config s9 (tools/configs/s9-b1-oppbid-expert.json), 1x Hard's work.
+    // policy: rollout knobs fitted to frozen Hard's plays (tools/policy-fit.js).
+    expert: {
+      tag: 'expert@v1.1', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
+      infer: Object.assign({}, INFER, { sigma: 0.9, floor: 0.02, tries: 5, lin: OPP_LIN_V2 }),
+      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 },
+    },
+  };
+  // Node only (tuning and arena runs): SK_EXPERT='{"policy":[...],"mult":{"*":4},...}' changes Expert alone.
+  if (typeof process !== 'undefined' && process.env && process.env.SK_EXPERT) {
+    try { CONFIG.expert = makeConfig(JSON.parse(process.env.SK_EXPERT)); } catch (e) { /* tuning only */ }
+  }
+  // A full config from Expert's defaults plus the given changes (arena seats, tuning).
+  function makeConfig(ch, from) {
+    const b = from || CONFIG.expert;
+    ch = ch || {};
+    const c = {
+      tag: ch.tag || b.tag, policy: b.policy.slice(), infer: Object.assign({}, b.infer, ch.infer || {}),
+      work: Object.assign({}, b.work, ch.work || {}), mult: ch.mult || b.mult, oppBid: ch.oppBid !== undefined ? ch.oppBid : b.oppBid,
+    };
+    if (ch.policy) ch.policy.forEach((x, i) => { if (x != null) c.policy[i] = x; });
+    return c;
+  }
+  function multOf(cfg, players) {
+    const m = cfg.mult;
+    if (!m) return 1;
+    return m[players] != null ? m[players] : m['*'] != null ? m['*'] : 1;
+  }
+  // Short stable fingerprint of a config (arena rows, milestones).
+  function configHash(cfg) {
+    const canon = x => (Array.isArray(x) ? '[' + x.map(canon).join(',') + ']'
+      : x && typeof x === 'object' ? '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}' : JSON.stringify(x));
+    const s = canon([Array.from(cfg.policy), cfg.infer, cfg.work, cfg.mult, cfg.oppBid]);
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
 
   // Groups cards that play the same in a simulation (any escape, either mermaid,
   // any pirate), so each is tried once.
@@ -786,8 +881,10 @@
    * `effort` is the number of sampled worlds the old code would have used (40 =
    * Hard's normal thinking); the real number of worlds adapts to how many
    * options are still in the running. Returns [{id, as, ev, n}] best first. */
-  function evaluatePlays(st, me, effort, rand) {
+  function evaluatePlays(st, me, effort, rand, cfg) {
     rand = rand || Math.random;
+    cfg = cfg || CONFIG.hard;
+    const W = cfg.work, mult = multOf(cfg, st.humans);
     const legal = legalFrom(st.hands[me], st.trick);
     const opts = optionsFor(legal);
     for (const o of opts) { o.ev = 0; o.n = 0; }
@@ -802,16 +899,17 @@
       let per = -1; // card plays in one rollout
       for (let p = 0; p < st.n; p++) per += st.hands[p] ? st.hands[p].length : st.handCounts[p];
       const scale = Math.max(0.25, Math.min(1.5, (effort || 40) / 40));
-      const maxRuns = Math.floor(HARD.plays * scale / Math.max(1, per));
-      const maxWorlds = HARD.maxWorlds;
+      const maxRuns = Math.floor(W.plays * mult * scale / Math.max(1, per));
+      const maxWorlds = Math.round(W.maxWorlds * mult);
       const vals = uniq.map(() => new Float32Array(maxWorlds)), alive = new Uint8Array(uniq.length), cnt = new Int32Array(uniq.length);
-      const nextWorld = worldSampler(st, me, rand, SIM_T);
+      const nextWorld = worldSampler(st, me, rand, SIM_T, cfg.infer);
+      const P = cfg.policy;
       let loaded = -1;
-      race(uniq.length, maxWorlds, maxRuns, HARD.minWorlds, (o, s) => {
+      race(uniq.length, maxWorlds, maxRuns, W.minWorlds, (o, s) => {
         if (loaded !== s) { nextWorld(); loaded = s; }
         simCopy(SIM_W, SIM_T);
         simAdd(SIM_W, me, uniq[o].id, uniq[o].as === 'esc' ? 2 : uniq[o].as === 'pir' ? 1 : 0);
-        rollOutF(SIM_W, PARAMS);
+        rollOutF(SIM_W, P);
         return simScoreF(SIM_W, me);
       }, alive, vals, cnt);
       // an option dropped early keeps the average of the worlds it did play
@@ -845,14 +943,42 @@
     fake.turn = fake.order[0];
     return { humans, ghost, n, cards, deckCounts: countsOf(deck), rest: deck.filter(id => !handSet.has(id)), hand: spec.hand.slice(), fake };
   }
+  // Hand features for the opponent bid model: 1, cards, then counts of Skull King, mermaids,
+  // pirates (+Tigress), escapes (+Loot), Kraken, Whale, black 1-7 / 8-11 / 12-14,
+  // coloured 1-7 / 8-10 / 11-12 / 13 / 14.
+  const NF = 16;
+  const FEAT_OF = new Int8Array(NC);
+  for (let id = 0; id < NC; id++) {
+    const c = CARDS[id];
+    FEAT_OF[id] = c.k === 'sk' ? 2 : c.k === 'mer' ? 3 : (c.k === 'pir' || c.k === 'tig') ? 4 : (c.k === 'esc' || c.k === 'loot') ? 5 : c.k === 'kra' ? 6 : c.k === 'wha' ? 7
+      : c.s === 0 ? (c.r <= 7 ? 8 : c.r <= 11 ? 9 : 10) : (c.r <= 7 ? 11 : c.r <= 10 ? 12 : c.r <= 12 ? 13 : c.r === 13 ? 14 : 15);
+  }
+  function handFeatures(h, cards, x) {
+    x = x || new Float64Array(NF);
+    x.fill(0); x[0] = 1; x[1] = cards;
+    for (let i = 0; i < h.length; i++) x[FEAT_OF[h[i]]]++;
+    return x;
+  }
+  const cardsBucket = c => (c <= 3 ? 'a' : c <= 6 ? 'b' : 'c');
+  const FX = new Float64Array(NF);
+  // How another seat bids in the study (cfg.oppBid). null = like Medium (expected
+  // tricks x 1.15); { lin: { "<players>:<a|b|c>": [16 weights] } } = a linear model of
+  // the hand's card counts, fitted to how frozen Hard bids (tools/fit-oppbid.js).
+  function oppBidOf(model, h, t) {
+    if (!model) return mediumBid(h, t.humans - 1, t.cards, t.deckCounts);
+    const w = model.lin[t.humans + ':' + cardsBucket(t.cards)] || model.lin['*:' + cardsBucket(t.cards)];
+    handFeatures(h, t.cards, FX);
+    let s = 0; for (let i = 0; i < NF; i++) s += w[i] * FX[i];
+    return Math.max(0, Math.min(t.cards, Math.round(s)));
+  }
   // Deal one random world for that table into Sim T.
-  function bidDeal(t, rand, T) {
+  function bidDeal(t, rand, T, model) {
     SK.shuffle(t.rest, rand);
     const hands = [t.hand];
     for (let p = 1; p < t.n; p++) {
       const h = t.rest.slice((p - 1) * t.cards, p * t.cards);
       hands.push(h);
-      t.fake.bids[p] = p === t.ghost ? 0 : mediumBid(h, t.humans - 1, t.cards, t.deckCounts);
+      t.fake.bids[p] = p === t.ghost ? 0 : oppBidOf(model, h, t);
     }
     simLoad(T, t.fake, hands);
   }
@@ -864,6 +990,7 @@
    * Run it in chunks by passing `acc` back in. */
   function bidStudy(spec, acc) {
     const rand = spec.rand || Math.random;
+    const cfg = spec.cfg || CONFIG.hard, P = cfg.policy;
     const t = bidTable(spec);
     if (!acc) {
       acc = { samples: 0, bids: [] };
@@ -871,11 +998,11 @@
     }
     const rascal = t.fake.scoring === 'rascal';
     for (let s = 0; s < spec.samples; s++) {
-      bidDeal(t, rand, SIM_T);
+      bidDeal(t, rand, SIM_T, cfg.oppBid);
       for (const row of acc.bids) {
         simCopy(SIM_W, SIM_T);
         SIM_W.bids[0] = row.bid;
-        rollOutF(SIM_W, PARAMS);
+        rollOutF(SIM_W, P);
         const w = SIM_W.won[0];
         row.dist[w]++;
         if (w === row.bid) row.hit++;
@@ -897,20 +1024,22 @@
 
   // Hard's bid: the same study as the advisor, but run as a race, so the bids
   // that are clearly worse stop early and the close ones get many more deals.
-  function searchBid(spec, rand) {
+  function searchBid(spec, rand, cfg) {
+    cfg = cfg || CONFIG.hard;
+    const W = cfg.work, mult = multOf(cfg, spec.players), P = cfg.policy;
     const t = bidTable(spec);
     const nB = t.cards + 1;
     if (t.cards === 0) return 0;
-    const maxWorlds = HARD.bidMaxWorlds;
-    const maxRuns = Math.floor(HARD.bidPlays / (t.n * t.cards));
+    const maxWorlds = Math.round(W.bidMaxWorlds * mult);
+    const maxRuns = Math.floor(W.bidPlays * mult / (t.n * t.cards));
     const vals = [], alive = new Uint8Array(nB), cnt = new Int32Array(nB);
     for (let b = 0; b < nB; b++) vals.push(new Float32Array(maxWorlds));
     let loaded = -1;
-    race(nB, maxWorlds, maxRuns, HARD.minWorlds, (b, s) => {
-      if (loaded !== s) { bidDeal(t, rand, SIM_T); loaded = s; }
+    race(nB, maxWorlds, maxRuns, W.minWorlds, (b, s) => {
+      if (loaded !== s) { bidDeal(t, rand, SIM_T, cfg.oppBid); loaded = s; }
       simCopy(SIM_W, SIM_T);
       SIM_W.bids[0] = b;
-      rollOutF(SIM_W, PARAMS);
+      rollOutF(SIM_W, P);
       return simScoreF(SIM_W, 0);
     }, alive, vals, cnt);
     let best = 0, bm = -Infinity;
@@ -925,13 +1054,22 @@
 
   // ------------------------------------------------------------ players
   // All take a view (what that seat may see) and return an action body.
-  function decideBid(st, seat, level, rand) {
+  // The config a searching level uses (null for Easy/Medium). Expert reads only
+  // its seat's view and never players[].kind / name / level: it treats every
+  // other seat alike, person or computer.
+  function cfgOf(level, cfg) {
+    if (level === 'hard') return CONFIG.hard;
+    if (level === 'expert') return cfg || CONFIG.expert;
+    return null;
+  }
+  function decideBid(st, seat, level, rand, cfg) {
     rand = rand || Math.random;
     const hand = st.hands[seat];
     const others = st.humans - 1 + (st.ghost >= 0 ? 1 : 0);
-    if (level === 'hard') {
+    const c = cfgOf(level, cfg);
+    if (c) {
       return { bid: searchBid({ hand, players: st.humans, before: beforeCount(st, seat), opts: st.opts,
-        scoring: st.scoring, ghost: st.ghost >= 0 }, rand) };
+        scoring: st.scoring, ghost: st.ghost >= 0 }, rand, c) };
     }
     let b = mediumBid(hand, others, st.cards, countsOf(SK.deckIds(st.opts)));
     if (level === 'easy') {
@@ -942,13 +1080,14 @@
     return { bid: b };
   }
 
-  function decideCannon(st, seat, level, rand) {
+  function decideCannon(st, seat, level, rand, cfg) {
     rand = rand || Math.random;
     if (level === 'easy') return { on: rand() < 0.25 }; // by feel: a gamble now and then
-    // Medium looks at a small sample of deals, Hard at a much bigger one.
+    // Medium looks at a small sample of deals, Hard and Expert at a much bigger one.
+    const c = cfgOf(level, cfg);
     const spec = { hand: st.hands[seat], players: st.humans, before: beforeCount(st, seat), opts: st.opts,
-      scoring: 'rascal', ghost: st.ghost >= 0, samples: level === 'hard' ? 300 : 16, rand };
-    const acc = level === 'hard' ? bidStudy(spec) : bidStudyClassic(spec);
+      scoring: 'rascal', ghost: st.ghost >= 0, samples: c ? Math.round(c.work.cannonDeals * multOf(c, st.humans)) : 16, rand, cfg: c };
+    const acc = c ? bidStudy(spec) : bidStudyClassic(spec);
     const row = acc.bids[st.bids[seat]];
     return { on: row.avgCannon > row.avg };
   }
@@ -957,10 +1096,11 @@
     return simFromState(st, st.hands.map((h, p) => (p === seat ? h : new Array(h ? h.length : st.handCounts[p]).fill(-1))));
   }
 
-  function decidePlay(st, seat, level, rand) {
+  function decidePlay(st, seat, level, rand, cfg) {
     rand = rand || Math.random;
-    if (level === 'hard') {
-      const opts = evaluatePlays(st, seat, 40, rand);
+    const c = cfgOf(level, cfg);
+    if (c) {
+      const opts = evaluatePlays(st, seat, 40, rand, c);
       return { id: opts[0].id, as: opts[0].as };
     }
     const sim = seatSim(st, seat);
@@ -1051,15 +1191,28 @@
   }
 
   // One entry point for a computer seat: returns the action to apply, or null.
-  function act(view, seat, level, rand) {
-    if (view.phase === 'bid' && view.bids[seat] == null) return Object.assign({ type: 'bid', seat }, decideBid(view, seat, level, rand));
-    if (view.phase === 'cannon' && !view.cannonIn[seat]) return Object.assign({ type: 'cannon', seat }, decideCannon(view, seat, level, rand));
-    if (view.phase === 'play' && view.turn === seat) {
-      const d = decidePlay(view, seat, level, rand);
-      return { type: 'play', seat, card: d.id, as: d.as };
-    }
-    if (view.phase === 'ability' && view.pending && view.pending.seat === seat) return Object.assign({ type: 'ability', seat }, decideAbility(view, seat));
-    return null;
+  // cfg: Expert's config (default CONFIG.expert); deadlineMs: the page's safety
+  // net (performance.now() time to stop searching), never used in tests.
+  function act(view, seat, level, rand, cfg, deadlineMs) {
+    DEADLINE = deadlineMs || 0;
+    try {
+      if (view.phase === 'bid' && view.bids[seat] == null) return Object.assign({ type: 'bid', seat }, decideBid(view, seat, level, rand, cfg));
+      if (view.phase === 'cannon' && !view.cannonIn[seat]) return Object.assign({ type: 'cannon', seat }, decideCannon(view, seat, level, rand, cfg));
+      if (view.phase === 'play' && view.turn === seat) {
+        const d = decidePlay(view, seat, level, rand, cfg);
+        return { type: 'play', seat, card: d.id, as: d.as };
+      }
+      if (view.phase === 'ability' && view.pending && view.pending.seat === seat) return Object.assign({ type: 'ability', seat }, decideAbility(view, seat));
+      return null;
+    } finally { DEADLINE = 0; }
+  }
+  // Build tag of a level's seat (arena rows, game log).
+  function tagOf(level, cfg) {
+    const c = cfgOf(level, cfg);
+    if (!c) return level + '@2026-12';
+    if (level === 'hard') return c.tag;
+    const m = c.mult || {};
+    return c.tag + '/b' + (m['*'] != null ? m['*'] : 1) + '/s0/neutral';
   }
 
   const AI = {
@@ -1067,6 +1220,7 @@
     simFromState, simPlay, simScore, rollout, mediumChoice, easyChoice,
     expectedTricksCounts, mediumBid, determinize, evaluatePlays, bidStudy, bidStudyClassic, searchBid, beforeCount,
     Sim, simLoad, simAdd, simCopy, simScoreF, rollOutF, choose, resolveF, noneOfF, expLead, PARAMS, HARD, INFER,
+    CONFIG, makeConfig, configHash, multOf, tagOf, cfgOf, oppBidOf, worldWeight, worldSampler, handFeatures, cardsBucket, NF,
     lastResult: () => ({ w: R_w, wi: R_wi, how: R_how, bonus: R_bonus, next: R_next }), lastChoice: () => ({ id: CH_id, as: CH_as }),
     decideBid, decideCannon, decidePlay, decideAbility, act, cardOdds, unbeatenChance,
   };

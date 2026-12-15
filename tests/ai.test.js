@@ -5,6 +5,10 @@ const SK = require('../js/engine.js');
 const AI = require('../js/ai.js');
 const { playGame, mulberry } = require('../tools/strength.js');
 
+// Expert at a quarter of its budget keeps the test quick (same code paths).
+const XCFG = AI.makeConfig({ mult: { '*': 0.25 } });
+const LEVELS = ['easy', 'medium', 'hard', 'expert'];
+
 let passed = 0, failed = 0;
 function test(name, fn) {
   try { fn(); passed++; } catch (e) { failed++; console.log('FAIL', name, '\n  ', e.message); }
@@ -167,18 +171,54 @@ test('no level peeks: swapping hidden hands never changes a bid or a play', () =
       if (o.length < 2) return;
       const t = JSON.parse(JSON.stringify(s)); // same view for seat p, different hidden cards
       t.hands[o[0]] = s.hands[o[1]].slice(); t.hands[o[1]] = s.hands[o[0]].slice(); t.undealt.reverse();
-      const a = AI.act(SK.view(s, p), p, level, mulberry(77)), b = AI.act(SK.view(t, p), p, level, mulberry(77));
+      const a = AI.act(SK.view(s, p), p, level, mulberry(77), XCFG), b = AI.act(SK.view(t, p), p, level, mulberry(77), XCFG);
       assert.deepStrictEqual(b, a, `game ${g} ${s.phase} ${level}`);
       checked++;
     };
-    for (const level of ['easy', 'medium', 'hard']) same(st, level);
+    for (const level of LEVELS) same(st, level);
     for (const p of SK.whoActs(st)) st = SK.apply(st, { type: 'bid', seat: p, bid: 1 });
     for (let k = 0; k < 2 && st.phase === 'play'; k++) {
-      for (const level of ['easy', 'medium', 'hard']) same(st, level);
+      for (const level of LEVELS) same(st, level);
       const p = st.turn; st = SK.apply(st, { type: 'play', seat: p, card: SK.legalFrom(st.hands[p], st.trick)[0], as: 'pir' });
     }
   }
-  assert.ok(checked > 60, 'decisions checked ' + checked);
+  assert.ok(checked > 80, 'decisions checked ' + checked);
+});
+
+// Experts never gang up on the human: no level may care which seats are people. Relabelling
+// the seats (kind, name, level moved round the table) must not change any decision.
+test('no level reads who is a person: relabelled seats never change a bid or a play', () => {
+  let checked = 0;
+  for (let g = 0; g < 8; g++) {
+    let st = SK.newGame({ players: [{ name: 'You', kind: 'human' }, { name: 'Ann', kind: 'cpu', level: 'expert' }, { name: 'Bo', kind: 'cpu', level: 'hard' }, { name: 'Cy', kind: 'cpu', level: 'expert' }], seed: 700 + g, schedule: 'swift' });
+    const same = s => {
+      const p = SK.whoActs(s)[0];
+      const v = SK.view(s, p), w = JSON.parse(JSON.stringify(v));
+      const k = 1 + (g % 3);
+      w.players = v.players.map((x, i) => Object.assign({}, v.players[(i + k) % v.players.length]));
+      for (const level of LEVELS) {
+        const a = AI.act(v, p, level, mulberry(91), XCFG), b = AI.act(w, p, level, mulberry(91), XCFG);
+        assert.deepStrictEqual(b, a, `game ${g} ${s.phase} ${level}`);
+        checked++;
+      }
+    };
+    same(st);
+    for (const p of SK.whoActs(st)) st = SK.apply(st, { type: 'bid', seat: p, bid: (p + g) % 3 });
+    for (let k = 0; k < 3 && st.phase === 'play'; k++) {
+      same(st);
+      const p = st.turn; st = SK.apply(st, { type: 'play', seat: p, card: SK.legalFrom(st.hands[p], st.trick)[0], as: 'pir' });
+    }
+  }
+  assert.ok(checked > 100, 'decisions checked ' + checked);
+});
+
+test('Expert has its own config: Hard, the advisor and Hint keep Hard\'s, frozen', () => {
+  assert.ok(Object.isFrozen(AI.CONFIG.hard) && Object.isFrozen(AI.CONFIG.hard.policy) && Object.isFrozen(AI.CONFIG.hard.work));
+  assert.notStrictEqual(AI.CONFIG.expert.policy, AI.CONFIG.hard.policy);
+  assert.notStrictEqual(AI.CONFIG.expert.infer, AI.CONFIG.hard.infer);
+  const c = AI.makeConfig({ policy: [0.5], mult: { '*': 3 } });
+  assert.strictEqual(c.policy[0], 0.5); assert.strictEqual(AI.CONFIG.expert.policy[0] === 0.5, false);
+  assert.notStrictEqual(AI.configHash(c), AI.configHash(AI.CONFIG.expert));
 });
 
 console.log(`ai: ${passed} passed, ${failed} failed`);
