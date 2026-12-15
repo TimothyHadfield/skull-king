@@ -2,7 +2,7 @@
 // and prints how the first one did, with 95% intervals.
 //
 //   node tests/arena.js --a new:hard --b base:hard --players 4 --games 40 [--seed 1]
-//                       [--variant base] [--out rows.jsonl] [--quiet]
+//                       [--variant base] [--out rows.jsonl] [--quiet] [--hist]
 //   node tests/arena.js --merge rows1.jsonl rows2.jsonl ...        (add runs together)
 //   node tests/arena.js --paired new.jsonl old.jsonl               (same seeds: score difference)
 //
@@ -85,7 +85,7 @@ function playGame(brains, seed, firstDealer, variant) {
       st.history[st.history.length - 1].results.forEach((r, i) => { if (r) { if (r.made) hits[i]++; if (r.bid === 0) zeroBids[i]++; } });
     }
   }
-  return { scores: st.scores.slice(0, n), hits, rounds, ms, maxMs, moves, zeroBids, roundBids };
+  return { scores: st.scores.slice(0, n), hits, rounds, ms, maxMs, moves, zeroBids, roundBids, hist: st.history.map(h => [h.cards].concat(h.totals.slice(0, n))) };
 }
 
 // Game g of a run: who sits where.
@@ -116,6 +116,7 @@ function runGames(o) {
       maxMsOthers: Math.round(Math.max(...r.maxMs.filter((x, p) => p !== seatA))), dealWaitOthers: Math.round(waitB),
       dealWaitA: Math.round(Math.max(0, ...r.roundBids.map(rb => rb[seatA]))),
     };
+    if (o.hist) row.hist = r.hist; // --hist: [cards, total of seat 0, seat 1, ...] after every round (win-chance model data)
     rows.push(row);
     if (o.out) fs.appendFileSync(o.out, JSON.stringify(row) + '\n');
     if (!o.quiet && (rows.length % 10 === 0)) process.stderr.write('  ' + rows.length + '/' + o.games + ' games\n');
@@ -245,6 +246,7 @@ if (require.main === module) {
     const k = argv[i];
     if (k === '--merge' || k === '--paired') { mode = k.slice(2); files = argv.slice(i + 1); break; }
     if (k === '--quiet') { o.quiet = true; continue; }
+    if (k === '--hist') { o.hist = true; base.push(k); continue; }
     const key = k.replace(/^--/, '');
     const val = argv[++i];
     o[key] = ['players', 'games', 'seed', 'first', 'procs'].indexOf(key) >= 0 ? +val : val;

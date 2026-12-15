@@ -4,7 +4,8 @@
 # Start it from the Actions tab ("Run workflow") once this file is on main, or from any branch by pushing a
 # branch named arena-run/<name> whose .github/arena-run.json holds
 #   { "runs": [ { "a": "new:expert", "b": "hard1:hard", "players": 4, "games": 4000, "seed": 1, "variant": "base", "jobs": 10 } ] }
-# (at most 10 jobs in all). Free on this public repo; keep runs to what a gate needs.
+# (at most 10 jobs in all; optional "extra": "--hist" adds every round's totals to each row). Free on this public
+# repo; keep runs to what a gate needs.
 name: arena
 
 on:
@@ -71,7 +72,9 @@ jobs:
               if (!r.a || !r.b || !(n >= 2 && n <= 8) || !(games > 0)) { console.error("bad run " + JSON.stringify(r)); process.exit(1); }
               total += jobs;
               const per = Math.ceil(games / jobs);
-              for (let f = 0, j = 0; f < games; f += per, j++) parts.push({ id: ri + "-" + j, a: r.a, b: r.b, players: n, seed: parseInt(r.seed, 10) || 1, variant: r.variant || "base", first: f, games: Math.min(per, games - f) });
+              const extra = r.extra || "";
+              if (!/^[-a-z ]*$/.test(extra)) { console.error("bad extra " + extra); process.exit(1); }
+              for (let f = 0, j = 0; f < games; f += per, j++) parts.push({ id: ri + "-" + j, a: r.a, b: r.b, players: n, seed: parseInt(r.seed, 10) || 1, variant: r.variant || "base", first: f, games: Math.min(per, games - f), extra });
             });
             if (total > 10) { console.error("at most 10 jobs a run, asked " + total); process.exit(1); }
             fs.appendFileSync(e.GITHUB_OUTPUT, "matrix=" + JSON.stringify(parts) + "\n");
@@ -99,7 +102,7 @@ jobs:
           nproc
           node tests/arena.js --a "$A" --b "$B" --players ${{ matrix.part.players }} --seed ${{ matrix.part.seed }} \
             --variant ${{ matrix.part.variant }} --first ${{ matrix.part.first }} --games ${{ matrix.part.games }} \
-            --procs "$(nproc)" --out out/part-${{ matrix.part.id }}.jsonl --json out/part-${{ matrix.part.id }}.json
+            --procs "$(nproc)" --out out/part-${{ matrix.part.id }}.jsonl --json out/part-${{ matrix.part.id }}.json ${{ matrix.part.extra }}
       - uses: actions/upload-artifact@v4
         with:
           name: arena-part-${{ matrix.part.id }}
