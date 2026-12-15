@@ -1,0 +1,50 @@
+{
+ "kind": "skull-king-arena",
+ "version": 2,
+ "commit": "43bb5fc",
+ "date": "2026-12-15T13:44:09.410Z",
+ "host": "AMD Ryzen 5 PRO 5675U with Radeon Graphics     ",
+ "runs": [
+  {
+   "a": "hard1:hard",
+   "b": "new:expert",
+   "tagA": "hard@2026-12",
+   "tagB": "expert@v1.0/b1/s0/neutral",
+   "cfgA": "",
+   "cfgB": "fbd3561e",
+   "players": 6,
+   "variant": "base",
+   "games": 2000,
+   "seedFrom": 1,
+   "seedTo": 2000,
+   "winShare": 0.1655,
+   "winShareCi": 0.0163,
+   "lo": 0.1492,
+   "hi": 0.1818,
+   "fairShare": 0.1667,
+   "verdict": "interval covers fair share",
+   "bySeatA": [
+    0.1467,
+    0.1886,
+    0.1766,
+    0.1617,
+    0.1807,
+    0.1386
+   ],
+   "scoreA": 274,
+   "scoreOthers": 280,
+   "gap": -6.5,
+   "gapCi": 7.6,
+   "bidHitA": 0.6829,
+   "bidHitACi": 0.0063,
+   "bidHitOthers": 0.7385,
+   "msPerMoveA": 27.2,
+   "maxMsA": 375,
+   "maxMsOthers": 437,
+   "dealWaitOthersMax": 475,
+   "dealWaitAMax": 273,
+   "secondsPerGameCpu": 12.51,
+   "text": "hard1:hard in one seat vs 5x new:expert, 6 players, base, 2000 games: win share 16.6% ± 1.6 [14.9–18.2] (fair 16.7%), score 274 vs 280, gap -6.5 ± 7.6, bids hit 68.3% ± 0.6 vs 73.9%"
+  }
+ ]
+}

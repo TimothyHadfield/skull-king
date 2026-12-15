@@ -153,6 +153,30 @@ Decision (2026-12-15, after Tim asked whether feeding odds helps): every learned
 - **Screen 2 (run 49536552892, 1× budget):** all models **41.3% (38.2–44.4)**, gap +69.6 points a game, bids hit 68.1% vs 57.7%; bid model + inference without the fitted policy 35.3% (32.3–38.3).
 - **Budget chosen: 1× Hard's work at every player count** (smallest that matches 2× and 4×). Config `expert@v1.0` = `tools/configs/s6-b1-all.json` (same hash, fbd3561e). Speed at 1× on 81 real 4p/8p positions (`tools/speed-positions.json`): WebKit 393 px Worker play median 52 ms, 95% 139, worst 177; worst 8-player deal wait 184 ms (Node: worst play 216, deal wait in a row 157).
 
+## Phase 1 gate results, Expert v1.0 (gate seeds from 1; Actions runs 49542715021, 49542741025, 49549447260 at 43bb5fc; `docs/strength/2026-12-15-p1-gates-*.json`)
+
+| Gate | Games | Result | Needed | Verdict |
+|---|---|---|---|---|
+| Strength 4p: Expert vs 3 hard1 | 4,000 | **40.4% (38.9–41.9)**, gap +72.9 | lower > 25% | pass |
+| Strength 2p: Expert vs hard1 | 2,000 | **60.6% (58.5–62.7)** | lower > 50% | pass |
+| Strength 6p: Expert vs 5 hard1 | 2,000 | **33.5% (31.4–35.6)** | lower > 16.7% | pass |
+| Real table 2p (mirror of 2p) | 2,000 | hard1 39.4% (37.3–41.5) | upper < 50% | pass |
+| Real table 4p: hard1 vs 3 Experts | 2,000 | 17.3% (15.7–19.0) | upper < 25% | pass |
+| Real table 6p: hard1 vs 5 Experts | 1,000 + wave 1,000 | **16.6% (14.9–18.2)** | upper < 16.7% | **FAIL** |
+| Exploiters vs 3 Experts, 4p: zero / over / spoiler / baiter | 1,000 each | 3.0% / 1.3% / 6.2% / 12.0% (baiter upper 14.0) | upper < 25% | pass |
+| Speed (WebKit 393 px Worker, 81 real 4p/8p positions) | | worst play 200 ms, worst 8p deal wait 98 ms | ≤ 1.5 s / ≤ 3.0 s | pass |
+
+**Why 6p real table fails (measured):** Expert's opponent model expects Hard's high bids, so it bids low itself (same hands, 7–10 cards: 6p Expert 0.93 vs Hard 2.10; `bidcmp`, 240 hands per player count). At a table of 5 Experts that model is wrong about everyone, and Expert's edge disappears: a lone Hard is at fair share. Expert's strength so far is mostly exploiting Hard's bidding, which says little about humans, who don't bid like Hard.
+**Change 1 (principled, per "If a gate fails"):** fit the opponent bid model on Expert's own bids as well as Hard's (`tools/fit-oppbid.js --bidder expert`, 13,000 hands, seeds 3,000,000+), so Experts read each other. Screened on tuning seeds before any new gate run (runs 49554436236, 49564951354; `docs/strength/2026-12-15-p1-screen3.json`, `-screen4.json`; 1,000 games each):
+
+| Screen | Hard+Expert mix model (s8) | Expert-only model (s9) |
+|---|---|---|
+| Real table 6p: hard1 vs 5 | 14.8% (12.6–17.0) | **10.3% (8.4–12.2)** |
+| Real table 4p: hard1 vs 3 | | 15.0% (12.8–17.2) |
+| Strength 4p / 2p / 6p vs hard1 | 4p 40.4% | **41.2% / 60.0% / 33.8%** |
+
+s9 is as strong against Hard and much stronger at its own table, so it became **Expert v1.1** (`expert@v1.1`, hash 4f5da4b0, `docs/strength/milestones/expert-v1.1.json`). All gates re-run on fresh gate seeds 10,001+ (none used before).
+
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.
 - Phase 1 gates in total (4p 4,000–8,000, 2p 2,000–4,000, 6p 2,000–4,000, real tables 4p/6p, 4 exploiter tables) ≈ a few hundred CPU-hours at most → several runs of ≤ 10 jobs × 4 processes, spread out.
