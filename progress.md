@@ -132,7 +132,7 @@ BID_SCALE 1.15 chosen by tuning (medium mirror avg score: 0.7 → −21, 0.85 �
 - Sounds are driven by `PLAY.fxArmed/fxPrev` (set in `applyAction`, `startGame`, `onNetSnap`; consumed in `afterChange`). A new state path must arm it too or it will be silent.
 
 ## Decisions
-- Medium bids from simulated expected tricks × 1.15; Hard (2026-12-01) = determinized Monte Carlo on the fast simulator with deal inference and option racing, rollouts by Medium's counting (`PARAMS`, `INFER`, `HARD` in ai.js; Node env `SK_POLICY`/`SK_INFER`/`SK_HARD` override them for tuning). Profile ratings (Easy 1200 / Medium 1360 / Hard 1750 in skprofile.js) left as they were.
+- Medium bids from simulated expected tricks × 1.15; Hard (2026-12-01) = determinized Monte Carlo on the fast simulator with deal inference and option racing, rollouts by Medium's counting. Since 2026-12-15 each searching level has its own frozen config object (`AI.CONFIG.hard`, `AI.CONFIG.expert` in ai.js); the old `SK_POLICY`/`SK_INFER`/`SK_HARD` env overrides are gone, and the only Node override is `SK_EXPERT` (JSON changes to Expert alone). Profile ratings (Easy 1200 / Medium 1360 / Hard 1750 in skprofile.js) left as they were.
 - Cannonball implemented from the 2021 Rascal add-on text (see rules-check.md).
 - Online round results aren't paused; each player sees the results sheet when the round ends.
 - 2026-11-25 Catan-lessons pass (912e49c): the game's last trick stays 4.5 s (fast 2.3, slow 6; `?auto=1` keeps 0.7) with the winners' plates glowing gold (`.seatbox.champ`) before the final results sheet; measured 5.7 s phone / 4.5 s laptop in WebKit, no page scroll at 393×659 or 1280×720. Already fine: random first dealer, pace, own stats shown.
