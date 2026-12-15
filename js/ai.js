@@ -946,10 +946,12 @@
     hard: Object.freeze({ tag: 'hard@2026-12', policy: Object.freeze(PARAMS), infer: Object.freeze(INFER), work: Object.freeze(HARD), mult: null, oppBid: null }),
     // Expert v1.1 = screening config s9 (tools/configs/s9-b1-oppbid-expert.json), 1x Hard's work.
     // policy: rollout knobs fitted to frozen Hard's plays (tools/policy-fit.js).
+    // v2.0 (phase 2) = v1.1 + win-chance scoring: a simulated round is worth 100 x the chance to win the
+    // game + 0.1 x its round points (tools/configs/p2-win-mix.json; docs/strength/milestones/expert-v2.0.json).
     expert: {
-      tag: 'expert@v1.1', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
+      tag: 'expert@v2.0', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
       infer: Object.assign({}, INFER, { sigma: 0.9, floor: 0.02, tries: 5, lin: OPP_LIN_V2 }),
-      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 },
+      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: null,
     },
   };
   // Node only (tuning and arena runs): SK_EXPERT='{"policy":[...],"mult":{"*":4},...}' changes Expert alone.
