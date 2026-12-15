@@ -35,7 +35,8 @@ function brain(spec) {
   const ai = SOURCES[m[1]](), level = m[2];
   let cfg = null, tag, hash = '';
   if (level === 'expert') {
-    const ch = m[3] ? (m[3].trim()[0] === '{' ? JSON.parse(m[3]) : JSON.parse(fs.readFileSync(path.resolve(m[3]), 'utf8'))) : null;
+    let ch = m[3] ? (m[3].trim()[0] === '{' ? JSON.parse(m[3]) : JSON.parse(fs.readFileSync(path.resolve(m[3]), 'utf8'))) : null;
+    if (ch && ch.config) ch = ch.config;   // milestone file: docs/strength/milestones/*.json
     cfg = ch ? ai.makeConfig(ch) : ai.CONFIG.expert;
     tag = ai.tagOf('expert', cfg); hash = ai.configHash(cfg);
   } else if (m[1] === 'hard1') tag = level === 'hard' ? 'hard@2026-12' : level + '@2026-12';

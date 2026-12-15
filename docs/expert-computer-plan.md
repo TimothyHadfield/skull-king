@@ -63,7 +63,8 @@ Easy / Medium / Hard; `tests/arena.js` (frozen 12-01 pre-pass computers as `base
 - **Seat view only.** Expert gets `SK.view(state, seat)` and nothing else. It **never reads `players[].kind`, `name` or `level`** (the view still carries them, engine.js 504); a test swaps those labels between seats and checks no Expert decision changes. Expert joins the no-peek test (hidden hands swapped → same decision).
 - **Never gangs up.** Expert scores only its own result (round points in phase 1, its own win chance from phase 2). It never targets a seat by kind; any "spoil the leader" effect comes from its own win chance and applies to every seat alike, human or computer. The real-table gate (below) measures what a lone non-Expert seat suffers.
 - **Play:** Hard's race over sampled worlds (same worlds for each option, clearly worse options stop early), with Expert's tuned rollout policy, tuned inference (σ, floor) and Expert's work budget.
-- **Bid:** the same race over bids, but opponents in each sampled deal bid by a **defined opponent bid model**: `bid = clamp(round(a · E + b))`, E = the hand's expected tricks (`expLead`, what Medium bids from), with `a, b` fitted per player-count group to the bids frozen Hard actually makes (least squares on ≥ 20,000 logged hard1 bids from arena games; tuning seeds). Replaces `mediumBid` (×1.15) only inside Expert's study; the advisor keeps Medium's model.
+- **Bid:** the same race over bids, but opponents in each sampled deal bid by a **defined opponent bid model**: `bid = clamp(round(w · x))`, x = the hand's card counts (Skull King, mermaids, pirates, escapes, Kraken, Whale, black 1–7/8–11/12–14, coloured 1–7/8–10/11–12/13/14, hand size, 1), one ridge-regression weight row per (player count, hand size 1–3/4–6/7–10), fitted to 30,000 bids frozen Hard really made on random hands (`tools/fit-oppbid.js`, seeds ≥ 1,000,000; held-out quarter: mean error 0.30–0.50 of a trick vs Medium's model 0.60–1.81). A first try, `round(a · expected tricks + b)`, fitted worse than Medium's model (expected tricks are near 0 for most 4p+ hands) and was dropped. Replaces `mediumBid` only inside Expert's study; the advisor keeps Medium's model.
+- **Inference:** the same model reads a hand in play: a player who still needs k tricks with L cards left most likely holds a hand that model would bid k on in an L-card round (σ 0.9, floor 0.02, 5 tries a world; chosen by `tools/infer-fit.js`, which scores how much more weight the true hidden hands get than random ones).
 - **Cannonball:** Expert's bid study at its own budget. **Pirate abilities:** Hard's rules in v1 (sampled-study abilities move to phase 2 with win-chance scoring); spot-checked under the powers variant.
 - **Fixed work budget per player count** (see Budget below), the same in tests, on Actions and on the page; the page's time cap is only a safety net.
 
@@ -128,6 +129,29 @@ Decision (2026-12-15, after Tim asked whether feeding odds helps): every learned
 - Worker path in `schedule()`: async bids for all computer seats at the deal, async plays, `PLAY.gen` + state check on every reply, Hard fallback.
 - `sw.js` / pwa `data-extra` lists the worker file so it works offline (kit copy: only the game's `data-extra` attribute in index.html changes, not the kit files).
 - Build tag in the game log; milestone config file; `speed.html`; `?v=` bumps.
+
+## Phase 0 results (measured 2026-12-15; Actions run 49528880235 at 8d3684a, merged in `docs/strength/2026-12-15-phase0-bench.json`)
+- **Hard move for move = frozen copy:** `tests/hard-frozen.test.js` (3 whole games incl. 2p ghost, powers, Kraken/Whale, Loot, Rascal + Cannonball, 6p mixed levels; bid advisor; Hint/Study) passes on the refactored ai.js and failed (3 of 5) when one rollout knob moved 1 → 0.97.
+- **Fair split, frozen Hard vs frozen Hard** (gate seeds 1+): 4p **24.6%** (22.7–26.4, 2,000 games), 2p **48.6%** (45.5–51.7, 1,000), 6p **15.5%** (13.3–17.7, 1,000; fair 16.7). Every interval covers fair share. Bids hit 58% (4p/2p), 65% (6p).
+- **Game time (Actions, CPU seconds a game, all Hard):** 2p 2.8, 4p 7.2, 6p 13.3. Runner ≈ 1.35× this laptop per process (4p: 7.2 vs 9.7 s); 4 processes a job; jobs sometimes wait 5–10 min for a runner (other projects share the account's 20).
+- **Exploiter baselines vs 3 frozen Hard (4p, 1,000 games each):** zero-bidder 5.3% (3.9–6.7), over-bidder 2.6% (1.6–3.6), spoiler 6.6% (5.1–8.1), baiter 19.4% (16.9–21.9). None beats Hard; the baiter is the only one close.
+- **Cost curve of Expert's search (Node, this laptop, 1 game of positions per size; ms):**
+
+| players | budget | play median | play 95% | play worst | bid worst | deal wait (n−1 bids in a row) |
+|---|---|---|---|---|---|---|
+| 2 | 1× / 2× / 4× | 26 / 15 / 11 | 93 / 175 / 374 | 100 / 218 / 409 | 66 / 7 / 157 | 66 / 7 / 157 |
+| 4 | 1× / 2× / 4× | 23 / 20 / 31 | 99 / 245 / 456 | 107 / 298 / 516 | 128 / 193 / 364 | 275 / 401 / 466 |
+| 6 | 1× / 2× / 4× | 29 / 20 / 25 | 125 / 267 / 449 | 162 / 288 / 560 | 155 / 272 / 516 | 489 / 439 / 545 |
+| 8 | 1× / 2× / 4× | 67 / 96 / 296 | 137 / 275 / 764 | 143 / 355 / 1114 | 150 / 276 / 826 | 380 / 603 / 1227 |
+
+  Time grows less than the budget (the race drops clearly worse options early). WebKit at 393 px in the Worker (2-worker pool, `speed.html`, Hard's settings at 2×): worst play 1,233 ms, worst 8-player deal wait 494 ms.
+- **Finding that drives phase 1:** Hard's bid study assumes the others bid like Medium (expected tricks × 1.15), but frozen Hard actually bids ~3× higher at 4+ players (4p mean 1.56 vs Medium's model 0.52 on the same hands; 30,000 hands). Its inference uses the same scale and is barely informative: log-likelihood ratio of the true hidden hands 0.08 vs 1.20 for a model fitted to Hard's real bids (`tools/infer-fit.js`, 8,328 positions).
+
+## Phase 1 tuning results (tuning seeds 500,000+, 4p, 1 candidate vs 3 hard1, 1,000 games each)
+- **How it was tuned (differs from the SPSA plan above):** the opponent bid model is a ridge fit of frozen Hard's real bids on 16 hand features per player count and hand size (`tools/fit-oppbid.js`, 13,000 hands; held-out error 0.30–0.50 tricks vs 0.60–1.81 for Medium's model); inference reuses it (σ 0.9, floor 0.02, 5 tries; `tools/infer-fit.js`); the rollout policy was fitted by imitating frozen Hard's plays plus a coordinate search (`tools/policy-fit.js`). SPSA on round points was not run: the arena screen below already showed the models, not the policy or budget, carry the gain.
+- **Screen 1 (Actions run 49532070452, at 2× budget unless noted):** hard1 25.6% · budget only 23.9% · + bid model 34.0% · + inference 33.7% · **+ fitted policy 41.2% (38.1–44.3)** · same at 4× 39.7%.
+- **Screen 2 (run 49536552892, 1× budget):** all models **41.3% (38.2–44.4)**, gap +69.6 points a game, bids hit 68.1% vs 57.7%; bid model + inference without the fitted policy 35.3% (32.3–38.3).
+- **Budget chosen: 1× Hard's work at every player count** (smallest that matches 2× and 4×). Config `expert@v1.0` = `tools/configs/s6-b1-all.json` (same hash, fbd3561e). Speed at 1× on 81 real 4p/8p positions (`tools/speed-positions.json`): WebKit 393 px Worker play median 52 ms, 95% 139, worst 177; worst 8-player deal wait 184 ms (Node: worst play 216, deal wait in a row 157).
 
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.

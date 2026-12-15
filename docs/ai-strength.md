@@ -41,6 +41,18 @@ Bid accuracy (bids hit): new Hard 72-73% vs 3 Medium, old Hard 68.5%, Medium 57%
 
 Decision time, CPU time on this laptop (best of 2, rounds 7-10, Windows timer steps of 16 ms): play median 16-62 ms, worst 234 / 313 / 391 / 438 ms at 2 / 4 / 6 / 8 players; bid median 16-32 ms, worst 109-391 ms (old Hard's bids were slower: worst 188-578 ms). The page calls it synchronously as before.
 
+## 4b. Expert work (2026-12-15, `docs/expert-computer-plan.md`)
+Gate runs on GitHub Actions (`.github/workflows/arena.yml`), merged reports in `docs/strength/`. Frozen Hard = `tests/hard-2026-12.js` (`hard1`, tag `hard@2026-12`). ± = 95% interval; gate seeds start at 1, tuning seeds at 500,000.
+
+| Run | Games | Result |
+|---|---|---|
+| Phase 0: hard1 vs 3 hard1, 4p | 2,000 | 24.6% (22.7–26.4), fair 25% |
+| Phase 0: hard1 vs hard1, 2p | 1,000 | 48.6% (45.5–51.7), fair 50% |
+| Phase 0: hard1 vs 5 hard1, 6p | 1,000 | 15.5% (13.3–17.7), fair 16.7% |
+| Phase 0 exploiters vs 3 hard1, 4p: zero / over / spoiler / baiter | 1,000 each | 5.3% / 2.6% / 6.6% / 19.4% |
+| Phase 1 tuning screen (seeds 500,000+): candidate vs 3 hard1, 4p, 2× budget: + bid model / + inference / + fitted policy | 1,000 each | 34.0% / 33.7% / 41.2% (38.1–44.3) |
+| Phase 1 tuning screen: Expert v1.0 config at 1× budget | 1,000 | 41.3% (38.2–44.4), gap +69.6 a game |
+
 ## 5. Next step toward perfect
 1. Tune the rollout players by self-play (the `PARAMS` knobs, `SK_POLICY` env in Node) with paired runs of 300+ games each: the rollouts are Medium, and the search is only as good as its model of the table.
 2. Model opponents' bids better in the bid study (they currently bid like Medium) and learn the inference weights (`INFER`) from arena games instead of hand-set values.

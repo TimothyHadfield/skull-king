@@ -18,8 +18,9 @@
 </head>
 <body>
 <!-- Expert speed test (docs/expert-computer-plan.md, phase 1): times real Expert decisions in the same Web Workers the
-     game uses, on whatever device opens this page. Positions come from fixed computer games, so every device times the
-     same decisions. A deal = every other seat's bid asked at once, as the game does. -->
+     game uses, on whatever device opens this page. Positions come from fixed frozen-Hard games (tools/speed-positions.json,
+     made by tools/make-speed-positions.js), so every device times the same decisions. A deal = every other seat's bid
+     asked at once, as the game does. -->
 <div class="sp panel">
   <div style="font-weight:700;font-size:17px">Expert speed test</div>
   <div class="muted" id="dev" style="font-size:12.5px;margin-top:4px"></div>
@@ -64,8 +65,9 @@
   $('#go').addEventListener('click', async () => {
     $('#go').disabled = true; $('#out').hidden = true; $('#prog').textContent = 'Preparing…';
     await new Promise(r => setTimeout(r, 30));
-    const p4 = positions(4, 4401), p8 = positions(8, 8801);
-    const plays = p4.plays.concat(p8.plays), deals = p8.deals;
+    let plays, deals;
+    try { const j = await (await fetch('tools/speed-positions.json?v=1')).json(); plays = j.plays; deals = j.deals.map(d => d.map(x => ({ v: x.v, p: x.p }))); }
+    catch (e) { const p4 = positions(4, 4401), p8 = positions(8, 8801); plays = p4.plays.concat(p8.plays); deals = p8.deals; } // offline: Medium games
     const XC = window.SKExpertClient.make({ AI, url: WORKER, size: POOL, timeoutMs: 60000, capMs: 60000 });
     const times = [], waits = [];
     let fell = 0;
