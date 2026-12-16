@@ -1,0 +1,130 @@
+{
+ "fitGames": 3086,
+ "heldOut": {
+  "predictions": 335556,
+  "games": 9264,
+  "brier": 0.1522,
+  "brierEvenGuess": 0.1797,
+  "logLoss": 0.4645,
+  "maxDevPoints": 0.9,
+  "table": [
+   {
+    "tenth": 0,
+    "n": 67287,
+    "predicted": 3.7,
+    "actual": 4
+   },
+   {
+    "tenth": 1,
+    "n": 82600,
+    "predicted": 15.6,
+    "actual": 15.8
+   },
+   {
+    "tenth": 2,
+    "n": 94792,
+    "predicted": 24.8,
+    "actual": 24.9
+   },
+   {
+    "tenth": 3,
+    "n": 37041,
+    "predicted": 34.3,
+    "actual": 33.9
+   },
+   {
+    "tenth": 4,
+    "n": 19853,
+    "predicted": 44.9,
+    "actual": 44
+   },
+   {
+    "tenth": 5,
+    "n": 13545,
+    "predicted": 54.5,
+    "actual": 54.6
+   },
+   {
+    "tenth": 6,
+    "n": 8575,
+    "predicted": 64.7,
+    "actual": 64.2
+   },
+   {
+    "tenth": 7,
+    "n": 5192,
+    "predicted": 74.4,
+    "actual": 73.6
+   },
+   {
+    "tenth": 8,
+    "n": 3107,
+    "predicted": 84.5,
+    "actual": 85.2
+   },
+   {
+    "tenth": 9,
+    "n": 3564,
+    "predicted": 95.6,
+    "actual": 95.6
+   }
+  ],
+  "brierByRound": {
+   "1": 0.1792,
+   "2": 0.1777,
+   "3": 0.1751,
+   "4": 0.1707,
+   "5": 0.1638,
+   "6": 0.1538,
+   "7": 0.1394,
+   "8": 0.1193,
+   "9": 0.091
+  }
+ },
+ "byPlayers": {
+  "2": {
+   "games": 1500,
+   "brier": 0.2026,
+   "brierEvenGuess": 0.25,
+   "maxDevPoints": 0.9
+  },
+  "3": {
+   "games": 113,
+   "brier": 0.185,
+   "brierEvenGuess": 0.2222,
+   "maxDevPoints": 1.1
+  },
+  "4": {
+   "games": 6000,
+   "brier": 0.1582,
+   "brierEvenGuess": 0.1875,
+   "maxDevPoints": 1.4
+  },
+  "5": {
+   "games": 75,
+   "brier": 0.1406,
+   "brierEvenGuess": 0.16,
+   "maxDevPoints": 2.2
+  },
+  "6": {
+   "games": 1500,
+   "brier": 0.1223,
+   "brierEvenGuess": 0.1389,
+   "maxDevPoints": 3.8
+  },
+  "7": {
+   "games": 38,
+   "brier": 0.0984,
+   "brierEvenGuess": 0.1224,
+   "maxDevPoints": 5
+  },
+  "8": {
+   "games": 38,
+   "brier": 0.0926,
+   "brierEvenGuess": 0.1094,
+   "maxDevPoints": 3.2
+  }
+ },
+ "kind": "skull-king-win-model",
+ "note": "tools/win-fit.js on Expert v1.1 self-play (seeds 600,001+; Actions run 49651548602 + local 3/5/7/8p): histograms fitted on seeds = 0 mod 4, calibration on the rest"
+}

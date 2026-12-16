@@ -6,7 +6,7 @@
 - 2026-12-15: "don't stop working. you made a plan and you know what our goals are so just keep working until you can't anymore. If you can, go ahead and start doing the same process (plan, research, build, train, etc.) with the other games we planned aswell (ticket to ride, skull king)"
 - Earlier (another chat): "using other github code is a useful process for going very far without much more."
 
-**Status:** phases 0–1 authorized (Tim's 12-15 message above, relayed by the lead). Game #4 of `manager-data/board-games-ai-plan.md`. Decisions already made for all games: new top level **"Expert"** (Easy/Medium/Hard, the bid advisor, Hint and Study untouched); credits for borrowed ideas only in a repo `NOTICE`; Experts never gang up on the human; GitHub Actions for compute (public repo, free), no Kaggle; win-only reward; ship only on gates; knobs (budget, slip, style) + a few saved milestones; build tag per computer seat in the game log; Expert plays as Hard in online rooms in v1.
+**Status (2026-12-16):** phases 0–1 shipped (v1.1); **phase 2 passed every gate → Expert v2.0** (win-chance scoring); phase 3 (learned inference) dropped after 2 tries; phases 4–5: see their results sections. Earlier: phases 0–1 authorized (Tim's 12-15 message above, relayed by the lead). Game #4 of `manager-data/board-games-ai-plan.md`. Decisions already made for all games: new top level **"Expert"** (Easy/Medium/Hard, the bid advisor, Hint and Study untouched); credits for borrowed ideas only in a repo `NOTICE`; Experts never gang up on the human; GitHub Actions for compute (public repo, free), no Kaggle; win-only reward; ship only on gates; knobs (budget, slip, style) + a few saved milestones; build tag per computer seat in the game log; Expert plays as Hard in online rooms in v1.
 Reviewed 2026-12-15 by plan-reviewer ("build after fixes"); every blocker, should-fix and nit is folded in below.
 
 ## Answer
@@ -197,6 +197,37 @@ Profile rating: 1750 + 400·log10(0.416/0.584 × 3) = **1880**.
 - **Phase 2 (win chance), what others did:** Catan's phase 2 (this project family) found a pure win-chance score no better than points and a 50/50 blend better, because its value net was noisy. Here the win model is near exact late in the game (the last round is exact), so the screen tries both pure win chance (points only break ties, weight 0.002) and a blend (0.1 × points). **Model (deviation from "table/logistic" above):** each seat's later rounds are independent draws from how Expert v1.1 scored a round of that size at that table size (10-point histograms per people × cards, from Expert self-play with `tests/arena.js --hist`); the win chance is then exact under that assumption (`winChance` in ai.js, one pass over the summed histogram). Fitted and checked by `tools/win-fit.js`. Rascal scoring keeps round points (no histograms for it yet), so Cannonball is unchanged in practice; pirate abilities keep Hard's rules.
 - **Phase 3 (learned inference), Rebstock et al. 2019:** weigh each sampled deal by how likely the others' observed actions are under a model of them. Built as `infer.mode` in ai.js: the bid each player made given its WHOLE hand this round (world hand + cards it played, via the fitted bid model), and each card it played this round replayed with the rollout policy (`replayRound` rebuilds who played what from the view), on top of v1's "needs tricks" weight. Measured offline (`tools/infer-eval.js`; information about the true hidden hands, nats, 16 alternative deals each, higher = better): on 3,059 held-out positions from Expert self-play **v1 0.63 → bid+play+need 1.44**; on 1,609 positions from frozen-Hard tables **0.51 → 1.01** (the "done when" likelihood check passes). Settings chosen on 700 other positions: sigmaB 0.8, floorB 0.005, miss 0.45.
 - **Phase 4 (last tricks), Cazenave & Ventos αμ:** with ≤ 4 cards in hand, this seat's later moves are searched over a fixed set of sampled worlds, one move per group of worlds that look the same to the seat (αμ's "same move in every world of an information set"); the others play the rollout policy (`endgame` in ai.js). Changes the chosen card in ~10% of such positions (81 positions checked).
+
+## Phase 2 results: Expert v2.0 (win-chance scoring) PASSES every gate (2026-12-15/16)
+- **Win model** (`docs/strength/2026-12-15-p2-win-model.json`): 12,350 Expert v1.1 self-play games (Actions run 49651548602: 4p 8,000, 2p 2,000, 6p 2,000; laptop: 3p 150, 5p 100, 7p/8p 50 each; seeds 600,001+). Held-out calibration (9,188 games not used for the histograms, 330,426 predictions after rounds 1–9): predicted vs actual **within 0.9 points in every tenth** (needed ≤ 3; 10,000 games were planned, 9,188 held out); Brier 0.153 vs 0.181 for an even guess. By table size the worst tenth is off 0.9 (2p), 1.4 (4p), 3.8 (6p, 1,500 games). Shipped table fitted on all 12,350 games (`WIN_PMF` in ai.js, 9 KB).
+- **Screen** (seeds 510,001+, `docs/strength/2026-12-15-p2-screen1.json`), candidate vs 3 Expert v1.1, 4p: pure win chance 29.4% (27.5–31.4, 2,000 games; score lower than v1.1, gap −22) · **win chance + 0.1 × points 29.8% (27.0–32.6, 1,000; same score as v1.1)**. The blend wins as often and keeps the points, so it became v2.0 (`expert@v2.0`, hash fa1e5c87, `docs/strength/milestones/expert-v2.0.json`).
+- **Gates** (fresh gate seeds 20,001+, commit a8aa681; `docs/strength/2026-12-15-p2-gates-*.json`):
+
+| Gate | Games | Result | Needed | Verdict |
+|---|---|---|---|---|
+| Head-to-head: v2.0 vs 3 v1.1, 4p | 4,000 | **29.0% (27.6–30.4)** | lower > 25% | pass |
+| Strength 4p: v2.0 vs 3 hard1 | 4,000 | **45.2% (43.7–46.8)**, gap +76.4, bids hit 67.6% vs 56.6% (v1.1: 41.6%) | lower > 25% | pass |
+| Strength 2p | 2,000 | **67.9% (65.9–69.9)** (v1.1: 61.5%) | lower > 50% | pass |
+| Strength 6p | 2,000 | **35.4% (33.3–37.5)** (v1.1: 32.5%) | lower > 16.7% | pass |
+| Real table 2p (mirror of 2p) | 2,000 | hard1 32.1% (30.1–34.1) | upper < 50% | pass |
+| Real table 4p: hard1 vs 3 v2.0 | 2,000 | **14.5% (13.0–16.1)** | upper < 25% | pass |
+| Real table 6p: hard1 vs 5 v2.0 | 1,000 | **11.6% (9.6–13.6)** | upper < 16.7% | pass |
+| Exploiters vs 3 v2.0: zero / over / spoiler / baiter | 1,000 each | 1.7% / 1.5% / 3.7% / 10.7% (worst upper 12.6) | upper < 25% | pass |
+| Speed (WebKit 393 px, Worker pool 2, 81 real 4p/8p positions) | | worst play 237 ms, median 60, worst 8p deal wait 153 ms | ≤ 1.5 s / ≤ 3.0 s | pass |
+| Fair play | | no-peek incl. Expert, label swap, Hard = frozen copy: pass | | pass |
+
+Profile rating: 1750 + 400·log10(0.452/0.548 × 3) = **1910**. Not done in v2.0: Rascal scoring (Cannonball) and pirate abilities still score by round points / Hard's rules (no histograms for Rascal scoring).
+
+## Phase 3 results: learned inference DROPPED (2 tries, no gain in play)
+The weighting points much harder at the true hands (held-out 0.63 → 1.44 nats, see the checkpoint above), but the games did not improve. Candidate vs 3 Expert v1.1, 4p, tuning seeds 510,001+ (`docs/strength/2026-12-15-p34-screen1.json`, `-p3-screen2.json`):
+
+| Try | Games | Win share | Gap |
+|---|---|---|---|
+| 1: bid + play + need, 5 proposals a world | 2,000 | 23.5% (21.7–25.4) | −7.8 ± 7.1 |
+| 2a: same, 12 proposals a world (the sharper weights left only 47 distinct worlds in 100 draws vs 80 for v1; 12 proposals: 61) | 2,000 | 25.6% (23.7–27.5) | +3.5 ± 7.1 |
+| 2b: bid + need only, 8 proposals | 1,000 | 25.0% (22.3–27.7) | −6.8 ± 10.5 |
+
+No try is clear of v1.1, so phase 3 ships nothing (the code stays, off: `infer.mode` unset). Likely reason (reasoned, not measured): with 1× budget the search is limited by the number of distinct worlds and by the rollout players, not by how well worlds are weighted. Derived-inputs ablation: not run (no learned net was trained in this phase).
 
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.

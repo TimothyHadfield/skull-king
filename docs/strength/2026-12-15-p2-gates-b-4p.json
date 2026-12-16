@@ -1,0 +1,48 @@
+{
+ "kind": "skull-king-arena",
+ "version": 2,
+ "commit": "f423110",
+ "date": "2026-12-16T01:21:52.479Z",
+ "host": "AMD EPYC 9V74 80-Core Processor",
+ "runs": [
+  {
+   "a": "new:expert",
+   "b": "hard1:hard",
+   "tagA": "expert@v2.0/b1/s0/neutral",
+   "tagB": "hard@2026-12",
+   "cfgA": "fa1e5c87",
+   "cfgB": "",
+   "players": 4,
+   "variant": "base",
+   "games": 4000,
+   "seedFrom": 20001,
+   "seedTo": 24000,
+   "winShare": 0.4522,
+   "winShareCi": 0.0154,
+   "lo": 0.4368,
+   "hi": 0.4677,
+   "fairShare": 0.25,
+   "verdict": "A above fair share",
+   "bySeatA": [
+    0.451,
+    0.451,
+    0.477,
+    0.43
+   ],
+   "scoreA": 246,
+   "scoreOthers": 170,
+   "gap": 76.4,
+   "gapCi": 5.3,
+   "bidHitA": 0.676,
+   "bidHitACi": 0.0046,
+   "bidHitOthers": 0.5664,
+   "msPerMoveA": 27.7,
+   "maxMsA": 295,
+   "maxMsOthers": 310,
+   "dealWaitOthersMax": 415,
+   "dealWaitAMax": 157,
+   "secondsPerGameCpu": 6.36,
+   "text": "new:expert in one seat vs 3x hard1:hard, 4 players, base, 4000 games: win share 45.2% ± 1.5 [43.7–46.8] (fair 25.0%), score 246 vs 170, gap 76.4 ± 5.3, bids hit 67.6% ± 0.5 vs 56.6%"
+  }
+ ]
+}

@@ -57,6 +57,13 @@ Gate runs on GitHub Actions (`.github/workflows/arena.yml`), merged reports in `
 | Expert v1.1 vs hard1, 2p / vs 5 hard1, 6p | 2,000 each | 61.5% (59.3–63.6) / 32.5% (30.4–34.5) |
 | hard1 vs 3 Expert v1.1 (4p) / vs 5 (6p) | 2,000 / 1,000 | 15.8% (14.2–17.4) / 11.2% (9.2–13.2) |
 | Exploiters vs 3 Expert v1.1: zero / over / spoiler / baiter | 1,000 each | 3.0% / 0.9% / 4.3% / 14.9% |
+| **Expert v2.0 gates** (win-chance scoring; seeds 20,001+): v2.0 vs 3 v1.1, 4p | 4,000 | **29.0% (27.6–30.4)** (fair 25%) |
+| Expert v2.0 vs 3 hard1, 4p / vs hard1, 2p / vs 5 hard1, 6p | 4,000 / 2,000 / 2,000 | **45.2% (43.7–46.8)** / 67.9% (65.9–69.9) / 35.4% (33.3–37.5) |
+| hard1 vs 3 Expert v2.0 (4p) / vs 5 (6p) | 2,000 / 1,000 | 14.5% (13.0–16.1) / 11.6% (9.6–13.6) |
+| Exploiters vs 3 Expert v2.0: zero / over / spoiler / baiter | 1,000 each | 1.7% / 1.5% / 3.7% / 10.7% |
+| Phase 3 screens (learned inference vs 3 v1.1, seeds 510,001+): try 1 / try 2 (12 proposals) / bid+need | 2,000 / 2,000 / 1,000 | 23.5% / 25.6% / 25.0%: no gain, dropped |
+
+Win-chance scoring (v2.0): every simulated round is scored by 100 × the chance to win the game (each seat's later rounds drawn from Expert self-play histograms of round scores by table size and hand size; exact in the last round) + 0.1 × round points. Calibration on 9,188 held-out self-play games: within 0.9 points per tenth. Details: `docs/expert-computer-plan.md` "Phase 2 results".
 
 ## 5. Next step toward perfect
 1. Tune the rollout players by self-play (the `PARAMS` knobs, `SK_POLICY` env in Node) with paired runs of 300+ games each: the rollouts are Medium, and the search is only as good as its model of the table.
