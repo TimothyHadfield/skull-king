@@ -948,10 +948,12 @@
     // policy: rollout knobs fitted to frozen Hard's plays (tools/policy-fit.js).
     // v2.0 (phase 2) = v1.1 + win-chance scoring: a simulated round is worth 100 x the chance to win the
     // game + 0.1 x its round points (tools/configs/p2-win-mix.json; docs/strength/milestones/expert-v2.0.json).
+    // v2.1 (phase 4) = v2.0 + last-tricks search with 4 or fewer cards in hand, 200 shared worlds
+    // (tools/configs/p4-endgame.json).
     expert: {
-      tag: 'expert@v2.0', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
+      tag: 'expert@v2.1', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
       infer: Object.assign({}, INFER, { sigma: 0.9, floor: 0.02, tries: 5, lin: OPP_LIN_V2 }),
-      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: null,
+      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: { cards: 4, worlds: 200 },
     },
   };
   // Node only (tuning and arena runs): SK_EXPERT='{"policy":[...],"mult":{"*":4},...}' changes Expert alone.
@@ -966,6 +968,7 @@
       tag: ch.tag || b.tag, policy: b.policy.slice(), infer: Object.assign({}, b.infer, ch.infer || {}),
       work: Object.assign({}, b.work, ch.work || {}), mult: ch.mult || b.mult, oppBid: ch.oppBid !== undefined ? ch.oppBid : b.oppBid,
       value: ch.value !== undefined ? ch.value : (b.value || null), endgame: ch.endgame !== undefined ? ch.endgame : (b.endgame || null),
+      bidNet: ch.bidNet !== undefined ? ch.bidNet : (b.bidNet || null),
     };
     if (ch.policy) ch.policy.forEach((x, i) => { if (x != null) c.policy[i] = x; });
     return c;
@@ -981,7 +984,8 @@
       : x && typeof x === 'object' ? '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}' : JSON.stringify(x));
     const parts = [Array.from(cfg.policy), cfg.infer, cfg.work, cfg.mult, cfg.oppBid];
     if (cfg.value || cfg.endgame) parts.push(cfg.value || null); // v2+: win-chance scoring (v1 hashes unchanged)
-    if (cfg.endgame) parts.push(cfg.endgame);                     // v4+: last-tricks search
+    if (cfg.endgame) parts.push(cfg.endgame);                     // v2.1+: last-tricks search
+    if (cfg.bidNet) parts.push(['bidNet', cfg.bidNet]);           // phase 5: the learned bid model prunes the bid race
     const s = canon(parts);
     let h = 2166136261;
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -1305,6 +1309,96 @@
     return acc;
   }
 
+  // ------------------------------------------------------------ learned bid model (phase 5)
+  // A small net that predicts, for every bid, the average round points and the trick distribution Expert's
+  // bid study would find (tools/bidnet-data.js labels, tools/bidnet-train.py). Inputs: the hand's card
+  // counts, table size, seat order, rule options, hand size.
+  // derived: 11 more "opinion" inputs (docs/expert-computer-plan.md, Derived inputs): Medium's expected
+  // tricks / 10 and each card's chance to win if led into everyone else, highest first (10 slots).
+  const BN_F = 38, BN_FD = 49;
+  function bidNetFeatures(hand, players, before, opts, x, derived) {
+    x = x || new Float64Array(derived ? BN_FD : BN_F);
+    x.fill(0);
+    const c = hand.length;
+    for (let i = 0; i < c; i++) x[FEAT_OF[hand[i]]]++;
+    x[0] = 1; x[1] = c / 10;
+    x[16 + Math.max(0, Math.min(6, players - 2))] = 1;
+    x[23] = players > 1 ? before / (players - 1) : 0; x[24] = before === 0 ? 1 : 0;
+    opts = opts || {};
+    x[25] = opts.kraken ? 1 : 0; x[26] = opts.whale ? 1 : 0; x[27] = opts.loot ? 1 : 0;
+    x[28 + Math.max(0, Math.min(9, c - 1))] = 1;
+    if (derived) {
+      const cn = countsOf(SK.deckIds(opts));
+      for (const id of hand) addCard(cn, id, -1);
+      const H = (players - 1 + (players === 2 ? 1 : 0)) * c, pw = [];
+      for (const id of hand) {
+        const k = CARDS[id].k;
+        pw.push(k === 'kra' || k === 'loot' || k === 'esc' ? 0 : pWin([k === 'tig' ? { p: 0, id, as: 'pir' } : { p: 0, id }], 0, cn, H));
+      }
+      pw.sort((a, b) => b - a);
+      let E = 0; for (let i = 0; i < pw.length; i++) { E += pw[i]; if (i < 10) x[39 + i] = pw[i]; }
+      x[38] = E / 10;
+    }
+    return x;
+  }
+  let BID_NET = null;
+  const BN_X = new Float64Array(BN_F), BN_XD = new Float64Array(BN_FD);
+  // The raw outputs: 11 points per bid (/100), then 11 x 11 trick logits (bid, tricks).
+  function bidNetForward(net, x) {
+    let a = x;
+    for (let l = 0; l < net.layers.length; l++) {
+      const L = net.layers[l], nin = a.length, nout = L.b.length, z = new Float64Array(nout);
+      for (let o = 0; o < nout; o++) {
+        let s = L.b[o];
+        const row = o * nin;
+        for (let i = 0; i < nin; i++) s += L.W[row + i] * a[i];
+        z[o] = l < net.layers.length - 1 && s < 0 ? 0 : s;
+      }
+      a = z;
+    }
+    return a;
+  }
+  // Predicted average points of each bid 0..cards (and, with dist, each bid's trick distribution).
+  function bidNetEval(net, hand, players, before, opts, dist) {
+    const der = net.f > BN_F;
+    const a = bidNetForward(net, bidNetFeatures(hand, players, before, opts, der ? BN_XD : BN_X, der));
+    const c = hand.length, v = [];
+    for (let b = 0; b <= c; b++) v.push(a[b] * 100);
+    if (!dist) return { v };
+    const d = [];
+    for (let b = 0; b <= c; b++) {
+      let m = -Infinity; for (let w = 0; w <= c; w++) m = Math.max(m, a[11 + 11 * b + w]);
+      let s = 0; const row = [];
+      for (let w = 0; w <= c; w++) { const e = Math.exp(a[11 + 11 * b + w] - m); row.push(e); s += e; }
+      d.push(row.map(e => e / s));
+    }
+    return { v, d };
+  }
+  // Weights come as int16 base64 with one scale per tensor (tools/bidnet-train.py).
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  function unpack16(s, scale) {
+    const bytes = [];
+    let acc = 0, bits = 0;
+    for (let i = 0; i < s.length; i++) {
+      const v = B64.indexOf(s[i]);
+      if (v < 0) continue; // '=' padding
+      acc = (acc << 6) | v; bits += 6;
+      if (bits >= 8) { bits -= 8; bytes.push((acc >> bits) & 255); }
+    }
+    const out = new Float64Array(bytes.length >> 1);
+    for (let i = 0; i < out.length; i++) {
+      let x = bytes[2 * i] | (bytes[2 * i + 1] << 8);
+      if (x >= 32768) x -= 65536;
+      out[i] = x * scale;
+    }
+    return out;
+  }
+  function bidNetLoad(q) {
+    return { f: q.f || BN_F, layers: q.layers.map(L => typeof L.W === 'string'
+      ? { W: unpack16(L.W, L.Ws), b: unpack16(L.b, L.bs) } : { W: Float64Array.from(L.W), b: Float64Array.from(L.b) }) };
+  }
+  function setBidNet(x) { BID_NET = x ? bidNetLoad(x) : null; }
+
   // The study table puts you in seat 0 and the others in play order after you: real seat of study seat s.
   function seatMap(me, humans, n) {
     const m = new Int8Array(n);
@@ -1318,18 +1412,28 @@
     cfg = cfg || CONFIG.hard;
     const W = cfg.work, mult = multOf(cfg, spec.players), P = cfg.policy;
     const t = bidTable(spec);
-    const nB = t.cards + 1;
     if (t.cards === 0) return 0;
+    // Phase 5: the learned bid model picks which bids are worth racing (those within cfg.bidNet.keep points
+    // of its best); without it every bid 0..cards is raced.
+    let cand = null;
+    if (cfg.bidNet && BID_NET) {
+      const v = bidNetEval(BID_NET, spec.hand, spec.players, spec.before, spec.opts).v;
+      const top = Math.max(...v);
+      cand = [];
+      for (let b = 0; b <= t.cards; b++) if (v[b] >= top - cfg.bidNet.keep) cand.push(b);
+      if (cand.length === 1) return cand[0];
+    }
+    const nB = cand ? cand.length : t.cards + 1;
     const maxWorlds = Math.round(W.bidMaxWorlds * mult);
     const maxRuns = Math.floor(W.bidPlays * mult / (t.n * t.cards));
     const vals = [], alive = new Uint8Array(nB), cnt = new Int32Array(nB);
     for (let b = 0; b < nB; b++) vals.push(new Float32Array(maxWorlds));
     const ctx = spec.ctx || null, map = ctx ? seatMap(ctx.me, spec.players, t.n) : null;
     let loaded = -1;
-    race(nB, maxWorlds, maxRuns, W.minWorlds, (b, s) => {
+    race(nB, maxWorlds, maxRuns, W.minWorlds, (o, s) => {
       if (loaded !== s) { bidDeal(t, rand, SIM_T, cfg.oppBid); loaded = s; }
       simCopy(SIM_W, SIM_T);
-      SIM_W.bids[0] = b;
+      SIM_W.bids[0] = cand ? cand[o] : o;
       rollOutF(SIM_W, P);
       return ctx ? winValue(SIM_W, ctx, map, 0, false) : simScoreF(SIM_W, 0);
     }, alive, vals, cnt);
@@ -1340,7 +1444,7 @@
       m /= cnt[b];
       if (m > bm) { bm = m; best = b; }
     }
-    return best;
+    return cand ? cand[best] : best;
   }
 
   // ------------------------------------------------------------ players
@@ -1513,7 +1617,7 @@
     expectedTricksCounts, mediumBid, determinize, evaluatePlays, bidStudy, bidStudyClassic, searchBid, beforeCount,
     Sim, simLoad, simAdd, simCopy, simScoreF, rollOutF, choose, resolveF, noneOfF, expLead, PARAMS, HARD, INFER,
     CONFIG, makeConfig, configHash, multOf, tagOf, cfgOf, oppBidOf, worldWeight, worldSampler, handFeatures, cardsBucket, NF,
-    futureOf, futureSizes, winCtx, winChance, setWinPmf, winPmf: () => WIN_PMF, seatMap, replayRound, inferObs, inferWeight,
+    futureOf, futureSizes, winCtx, winChance, setWinPmf, winPmf: () => WIN_PMF, seatMap, replayRound, inferObs, inferWeight, bidNetFeatures, bidNetEval, bidNetForward, bidNetLoad, setBidNet,
     lastResult: () => ({ w: R_w, wi: R_wi, how: R_how, bonus: R_bonus, next: R_next }), lastChoice: () => ({ id: CH_id, as: CH_as }),
     decideBid, decideCannon, decidePlay, decideAbility, act, cardOdds, unbeatenChance,
   };

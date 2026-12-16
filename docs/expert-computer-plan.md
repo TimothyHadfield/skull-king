@@ -6,7 +6,7 @@
 - 2026-12-15: "don't stop working. you made a plan and you know what our goals are so just keep working until you can't anymore. If you can, go ahead and start doing the same process (plan, research, build, train, etc.) with the other games we planned aswell (ticket to ride, skull king)"
 - Earlier (another chat): "using other github code is a useful process for going very far without much more."
 
-**Status (2026-12-16):** phases 0–1 shipped (v1.1); **phase 2 passed every gate → Expert v2.0** (win-chance scoring); phase 3 (learned inference) dropped after 2 tries; phases 4–5: see their results sections. Earlier: phases 0–1 authorized (Tim's 12-15 message above, relayed by the lead). Game #4 of `manager-data/board-games-ai-plan.md`. Decisions already made for all games: new top level **"Expert"** (Easy/Medium/Hard, the bid advisor, Hint and Study untouched); credits for borrowed ideas only in a repo `NOTICE`; Experts never gang up on the human; GitHub Actions for compute (public repo, free), no Kaggle; win-only reward; ship only on gates; knobs (budget, slip, style) + a few saved milestones; build tag per computer seat in the game log; Expert plays as Hard in online rooms in v1.
+**Status (2026-12-16):** phases 0–1 shipped (v1.1); **phase 2 passed every gate → Expert v2.0** (win-chance scoring); phase 3 (learned inference) dropped after 2 tries; **phase 4 passed every gate → Expert v2.1** (last tricks searched); phase 5 (learned bid model) dropped (misses its 0.5-point bar). All planned phases done. Earlier: phases 0–1 authorized (Tim's 12-15 message above, relayed by the lead). Game #4 of `manager-data/board-games-ai-plan.md`. Decisions already made for all games: new top level **"Expert"** (Easy/Medium/Hard, the bid advisor, Hint and Study untouched); credits for borrowed ideas only in a repo `NOTICE`; Experts never gang up on the human; GitHub Actions for compute (public repo, free), no Kaggle; win-only reward; ship only on gates; knobs (budget, slip, style) + a few saved milestones; build tag per computer seat in the game log; Expert plays as Hard in online rooms in v1.
 Reviewed 2026-12-15 by plan-reviewer ("build after fixes"); every blocker, should-fix and nit is folded in below.
 
 ## Answer
@@ -228,6 +228,36 @@ The weighting points much harder at the true hands (held-out 0.63 → 1.44 nats,
 | 2b: bid + need only, 8 proposals | 1,000 | 25.0% (22.3–27.7) | −6.8 ± 10.5 |
 
 No try is clear of v1.1, so phase 3 ships nothing (the code stays, off: `infer.mode` unset). Likely reason (reasoned, not measured): with 1× budget the search is limited by the number of distinct worlds and by the rollout players, not by how well worlds are weighted. Derived-inputs ablation: not run (no learned net was trained in this phase).
+
+## Phase 4 results: Expert v2.1 (last tricks searched) PASSES every gate (2026-12-16)
+- **Screen** (candidate vs 3 Expert v2.0, 4p, tuning seeds 520,001+, `docs/strength/2026-12-16-p4-screen1.json`): with ≤ 4 cards, 200 worlds **27.3% (25.3–29.3)**, 2,000 games, gap +9.0 · with ≤ 3 cards, 300 worlds 23.9% (21.3–26.5), 1,000 games. The first became v2.1 (`expert@v2.1`, hash 3b1d1dad, `docs/strength/milestones/expert-v2.1.json`). An earlier screen on the v1.1 base gave 26.4% ± 2.7 (1,000 games).
+- **Gates** (fresh gate seeds 30,001+; runs 49709850180 at 7434032 and 49715893066 at 88b7015, same config hash; `docs/strength/2026-12-16-p4-gates-*.json`):
+
+| Gate | Games | Result | Needed | Verdict |
+|---|---|---|---|---|
+| Head-to-head: v2.1 vs 3 v2.0, 4p | 4,000 | **26.6% (25.3–28.0)**, gap +5.0 | lower > 25% | pass |
+| Strength 4p: v2.1 vs 3 hard1 | 4,000 | **46.3% (44.7–47.8)**, gap +78.2, bids hit 67.3% vs 56.3% | lower > 25% | pass |
+| Strength 2p | 2,000 | **68.0% (66.0–70.0)** | lower > 50% | pass |
+| Strength 6p | 2,000 | **35.6% (33.5–37.7)** | lower > 16.7% | pass |
+| Real table 2p (mirror of 2p) | 2,000 | hard1 32.0% (30.0–34.0) | upper < 50% | pass |
+| Real table 4p: hard1 vs 3 v2.1 | 2,000 | **14.3% (12.8–15.9)** | upper < 25% | pass |
+| Real table 6p: hard1 vs 5 v2.1 | 1,000 | **12.7% (10.6–14.8)** | upper < 16.7% | pass |
+| Exploiters vs 3 v2.1: zero / over / spoiler / baiter | 1,000 each | 1.1% / 2.4% / 3.6% / 10.0% (worst upper 11.9) | upper < 25% | pass |
+| Speed (WebKit 393 px, Worker pool 2, 81 real 4p/8p positions; 3 runs on the laptop) | | worst play 161–952 ms (median 23–150), worst 8p deal wait 138–348 ms | ≤ 1.5 s / ≤ 3.0 s | pass |
+| Fair play | | test suite (no-peek incl. Expert, label swap, Hard = frozen copy) | | pass |
+
+The gain over v2.0 is small (+1.6 points of win share head-to-head) but clear of fair share. The last-tricks search makes the slowest plays slower (worst 952 ms in one WebKit run vs 237 for v2.0; Node arena worst 469 ms at 6p). Profile rating: 1750 + 400·log10(0.463/0.537 × 3) = **1915**.
+
+## Phase 5 results: learned bid model DROPPED (misses the 0.5-point bar; 2 tries + ablation)
+Labels: Expert's own bid study (200 deals a hand, every bid; `tools/bidnet-data.js`) on random hands, 2–8 players, every hand size, random seat order and Kraken/Whale/Loot. Actions run 49704830941 (10 jobs, 560,000 hands, seeds 2,000,000+; held-out 20,000 at 4,000,000+; ~2.5 job-hours). Net: `bidNetFeatures` (38 inputs) → 2 hidden ReLU layers → 11 average points per bid + 11×11 trick distributions; trained on the laptop (`tools/bidnet-train.py`, PyTorch CPU, 30 epochs), int16 weights. Check against a **long study (2,000 deals) on 2,000 fresh hands** (seeds 5,100,001+ / 5,200,001+), average points a round the chosen bid loses vs the long study's best:
+
+| Model | Size | Net's bid loses | Net = long study's bid | (200-deal study loses) |
+|---|---|---|---|---|
+| Try 1: hidden 96 (26k weights) | 69 KB | **1.37** | 87% | 0.18 |
+| Try 2: hidden 192 (70k weights) | 187 KB | **1.34** | 88% | 0.18 |
+| Ablation, 40,000 laptop hands (seeds 8,000,000+), held-out vs 200-deal labels: with derived inputs (Medium's expected tricks + each card's lead-win chance, 49 inputs) vs raw 38 | 72 / 69 KB | 1.64 vs 1.59 | 83% vs 83% | |
+
+Needed < 0.5 points: no version is close, a bigger net does not help, and the derived inputs add nothing (raw kept in the code). More data helped only slowly (40k → 540k hands: 1.6 → 1.36). So phase 5 ships nothing: the code stays, off (`cfg.bidNet` unset, no weights embedded), and the planned 900,000-hand second labelling run was not spent. The bid study itself stays Expert's bid (deal wait 150–350 ms, well inside the 3 s gate), so the net would only have bought speed, not strength (reasoned).
 
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.
