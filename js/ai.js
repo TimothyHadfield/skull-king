@@ -1313,9 +1313,11 @@
   // A small net that predicts, for every bid, the average round points and the trick distribution Expert's
   // bid study would find (tools/bidnet-data.js labels, tools/bidnet-train.py). Inputs: the hand's card
   // counts, table size, seat order, rule options, hand size.
-  const BN_F = 38;
-  function bidNetFeatures(hand, players, before, opts, x) {
-    x = x || new Float64Array(BN_F);
+  // derived: 11 more "opinion" inputs (docs/expert-computer-plan.md, Derived inputs): Medium's expected
+  // tricks / 10 and each card's chance to win if led into everyone else, highest first (10 slots).
+  const BN_F = 38, BN_FD = 49;
+  function bidNetFeatures(hand, players, before, opts, x, derived) {
+    x = x || new Float64Array(derived ? BN_FD : BN_F);
     x.fill(0);
     const c = hand.length;
     for (let i = 0; i < c; i++) x[FEAT_OF[hand[i]]]++;
@@ -1325,10 +1327,22 @@
     opts = opts || {};
     x[25] = opts.kraken ? 1 : 0; x[26] = opts.whale ? 1 : 0; x[27] = opts.loot ? 1 : 0;
     x[28 + Math.max(0, Math.min(9, c - 1))] = 1;
+    if (derived) {
+      const cn = countsOf(SK.deckIds(opts));
+      for (const id of hand) addCard(cn, id, -1);
+      const H = (players - 1 + (players === 2 ? 1 : 0)) * c, pw = [];
+      for (const id of hand) {
+        const k = CARDS[id].k;
+        pw.push(k === 'kra' || k === 'loot' || k === 'esc' ? 0 : pWin([k === 'tig' ? { p: 0, id, as: 'pir' } : { p: 0, id }], 0, cn, H));
+      }
+      pw.sort((a, b) => b - a);
+      let E = 0; for (let i = 0; i < pw.length; i++) { E += pw[i]; if (i < 10) x[39 + i] = pw[i]; }
+      x[38] = E / 10;
+    }
     return x;
   }
   let BID_NET = null;
-  const BN_X = new Float64Array(BN_F);
+  const BN_X = new Float64Array(BN_F), BN_XD = new Float64Array(BN_FD);
   // The raw outputs: 11 points per bid (/100), then 11 x 11 trick logits (bid, tricks).
   function bidNetForward(net, x) {
     let a = x;
@@ -1346,7 +1360,8 @@
   }
   // Predicted average points of each bid 0..cards (and, with dist, each bid's trick distribution).
   function bidNetEval(net, hand, players, before, opts, dist) {
-    const a = bidNetForward(net, bidNetFeatures(hand, players, before, opts, BN_X));
+    const der = net.f > BN_F;
+    const a = bidNetForward(net, bidNetFeatures(hand, players, before, opts, der ? BN_XD : BN_X, der));
     const c = hand.length, v = [];
     for (let b = 0; b <= c; b++) v.push(a[b] * 100);
     if (!dist) return { v };
@@ -1379,7 +1394,7 @@
     return out;
   }
   function bidNetLoad(q) {
-    return { layers: q.layers.map(L => typeof L.W === 'string'
+    return { f: q.f || BN_F, layers: q.layers.map(L => typeof L.W === 'string'
       ? { W: unpack16(L.W, L.Ws), b: unpack16(L.b, L.bs) } : { W: Float64Array.from(L.W), b: Float64Array.from(L.b) }) };
   }
   function setBidNet(x) { BID_NET = x ? bidNetLoad(x) : null; }

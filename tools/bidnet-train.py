@@ -1,6 +1,6 @@
 # Phase 5 of docs/expert-computer-plan.md: train the learned bid model on tools/bidnet-data.js labels.
 #   python tools/bidnet-train.py <dir with train-*.jsonl and held.jsonl> <out.json> [--hidden 96] [--epochs 30]
-# Net: 38 inputs (AI.bidNetFeatures) -> hidden -> hidden -> 132 outputs: 11 average points per bid (/100) and
+# Net: 49 inputs (AI.bidNetFeatures with derived inputs; --raw keeps the first 38) -> hidden -> hidden -> 132 outputs: 11 average points per bid (/100) and
 # 11 x 11 trick-distribution logits (bid b, tricks w). Loss: squared error on the points of every legal bid +
 # cross entropy of each bid's trick distribution (only 0..cards counted). Weights are written as int16 with one
 # scale per tensor, base64 (decoded by bidNetLoad in js/ai.js). Prints the held-out check the plan asks for:
@@ -35,6 +35,9 @@ def main():
     torch.manual_seed(1)
     tr = load(sorted(glob.glob(os.path.join(src, '**', 'train-*.jsonl'), recursive=True)))
     he = load(sorted(glob.glob(os.path.join(src, '**', 'held*.jsonl'), recursive=True)))
+    if '--raw' in a:  # ablation: without the derived inputs (first 38 features only)
+        tr = (tr[0][:, :38],) + tr[1:]
+        he = (he[0][:, :38],) + he[1:]
     print('train', tr[0].shape[0], 'held', he[0].shape[0], flush=True)
     F = tr[0].shape[1]
     net = nn.Sequential(nn.Linear(F, hid), nn.ReLU(), nn.Linear(hid, hid), nn.ReLU(), nn.Linear(hid, 11 + 121))

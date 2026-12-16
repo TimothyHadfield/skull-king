@@ -2,7 +2,7 @@
 // every hand size, random seat order and Kraken/Whale/Loot), each labelled by Expert's own bid study
 // (AI.bidStudy with CONFIG.expert: the others bid by the opponent bid model, everyone plays the rollout policy):
 // for every bid, how many tricks it took (distribution) and the average round points. One JSON line per hand:
-//   { x: features (AI.bidNetFeatures), c: cards, d: [[counts of 0..c tricks] per bid], v: [avg points per bid] }
+//   { x: features with the derived inputs (AI.bidNetFeatures, 49), c: cards, h: hand ids, d: [[counts of 0..c tricks] per bid], v: [avg points per bid] }
 //   node tools/bidnet-data.js <hands> <seed> <out.jsonl> [--samples 200] [--procs 4]     (seeds 2,000,000+)
 'use strict';
 const fs = require('fs');
@@ -23,7 +23,7 @@ function hands(N, seed, out, samples) {
     SK.shuffle(deck, r);
     const hand = deck.slice(0, c), before = Math.floor(r() * n);
     const acc = AI.bidStudy({ hand, players: n, before, opts, scoring: 'sk', ghost: true, samples, rand: r, cfg: AI.CONFIG.expert });
-    lines.push(JSON.stringify({ x: Array.from(AI.bidNetFeatures(hand, n, before, opts)).map(v => +v.toFixed(4)), c,
+    lines.push(JSON.stringify({ x: Array.from(AI.bidNetFeatures(hand, n, before, opts, null, true)).map(v => +v.toFixed(4)), c, h: hand,
       d: acc.bids.map(b => b.dist), v: acc.bids.map(b => +b.avg.toFixed(2)) }));
     if (lines.length >= 500) { fs.appendFileSync(out, lines.join('\n') + '\n'); lines.length = 0; }
   }
