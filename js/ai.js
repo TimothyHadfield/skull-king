@@ -966,6 +966,7 @@
       tag: ch.tag || b.tag, policy: b.policy.slice(), infer: Object.assign({}, b.infer, ch.infer || {}),
       work: Object.assign({}, b.work, ch.work || {}), mult: ch.mult || b.mult, oppBid: ch.oppBid !== undefined ? ch.oppBid : b.oppBid,
       value: ch.value !== undefined ? ch.value : (b.value || null), endgame: ch.endgame !== undefined ? ch.endgame : (b.endgame || null),
+      bidNet: ch.bidNet !== undefined ? ch.bidNet : (b.bidNet || null),
     };
     if (ch.policy) ch.policy.forEach((x, i) => { if (x != null) c.policy[i] = x; });
     return c;
@@ -982,6 +983,7 @@
     const parts = [Array.from(cfg.policy), cfg.infer, cfg.work, cfg.mult, cfg.oppBid];
     if (cfg.value || cfg.endgame) parts.push(cfg.value || null); // v2+: win-chance scoring (v1 hashes unchanged)
     if (cfg.endgame) parts.push(cfg.endgame);                     // v4+: last-tricks search
+    if (cfg.bidNet) parts.push(['bidNet', cfg.bidNet]);           // phase 5: the learned bid model prunes the bid race
     const s = canon(parts);
     let h = 2166136261;
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -1325,9 +1327,9 @@
   }
   let BID_NET = null;
   const BN_X = new Float64Array(BN_F);
-  // Predicted average points of each bid 0..cards (and, with dist, each bid's trick distribution).
-  function bidNetEval(net, hand, players, before, opts, dist) {
-    let a = bidNetFeatures(hand, players, before, opts, BN_X);
+  // The raw outputs: 11 points per bid (/100), then 11 x 11 trick logits (bid, tricks).
+  function bidNetForward(net, x) {
+    let a = x;
     for (let l = 0; l < net.layers.length; l++) {
       const L = net.layers[l], nin = a.length, nout = L.b.length, z = new Float64Array(nout);
       for (let o = 0; o < nout; o++) {
@@ -1338,6 +1340,11 @@
       }
       a = z;
     }
+    return a;
+  }
+  // Predicted average points of each bid 0..cards (and, with dist, each bid's trick distribution).
+  function bidNetEval(net, hand, players, before, opts, dist) {
+    const a = bidNetForward(net, bidNetFeatures(hand, players, before, opts, BN_X));
     const c = hand.length, v = [];
     for (let b = 0; b <= c; b++) v.push(a[b] * 100);
     if (!dist) return { v };
@@ -1350,7 +1357,30 @@
     }
     return { v, d };
   }
-  function setBidNet(x) { BID_NET = x || null; }
+  // Weights come as int16 base64 with one scale per tensor (tools/bidnet-train.py).
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  function unpack16(s, scale) {
+    const bytes = [];
+    let acc = 0, bits = 0;
+    for (let i = 0; i < s.length; i++) {
+      const v = B64.indexOf(s[i]);
+      if (v < 0) continue; // '=' padding
+      acc = (acc << 6) | v; bits += 6;
+      if (bits >= 8) { bits -= 8; bytes.push((acc >> bits) & 255); }
+    }
+    const out = new Float64Array(bytes.length >> 1);
+    for (let i = 0; i < out.length; i++) {
+      let x = bytes[2 * i] | (bytes[2 * i + 1] << 8);
+      if (x >= 32768) x -= 65536;
+      out[i] = x * scale;
+    }
+    return out;
+  }
+  function bidNetLoad(q) {
+    return { layers: q.layers.map(L => typeof L.W === 'string'
+      ? { W: unpack16(L.W, L.Ws), b: unpack16(L.b, L.bs) } : { W: Float64Array.from(L.W), b: Float64Array.from(L.b) }) };
+  }
+  function setBidNet(x) { BID_NET = x ? bidNetLoad(x) : null; }
 
   // The study table puts you in seat 0 and the others in play order after you: real seat of study seat s.
   function seatMap(me, humans, n) {
@@ -1365,18 +1395,28 @@
     cfg = cfg || CONFIG.hard;
     const W = cfg.work, mult = multOf(cfg, spec.players), P = cfg.policy;
     const t = bidTable(spec);
-    const nB = t.cards + 1;
     if (t.cards === 0) return 0;
+    // Phase 5: the learned bid model picks which bids are worth racing (those within cfg.bidNet.keep points
+    // of its best); without it every bid 0..cards is raced.
+    let cand = null;
+    if (cfg.bidNet && BID_NET) {
+      const v = bidNetEval(BID_NET, spec.hand, spec.players, spec.before, spec.opts).v;
+      const top = Math.max(...v);
+      cand = [];
+      for (let b = 0; b <= t.cards; b++) if (v[b] >= top - cfg.bidNet.keep) cand.push(b);
+      if (cand.length === 1) return cand[0];
+    }
+    const nB = cand ? cand.length : t.cards + 1;
     const maxWorlds = Math.round(W.bidMaxWorlds * mult);
     const maxRuns = Math.floor(W.bidPlays * mult / (t.n * t.cards));
     const vals = [], alive = new Uint8Array(nB), cnt = new Int32Array(nB);
     for (let b = 0; b < nB; b++) vals.push(new Float32Array(maxWorlds));
     const ctx = spec.ctx || null, map = ctx ? seatMap(ctx.me, spec.players, t.n) : null;
     let loaded = -1;
-    race(nB, maxWorlds, maxRuns, W.minWorlds, (b, s) => {
+    race(nB, maxWorlds, maxRuns, W.minWorlds, (o, s) => {
       if (loaded !== s) { bidDeal(t, rand, SIM_T, cfg.oppBid); loaded = s; }
       simCopy(SIM_W, SIM_T);
-      SIM_W.bids[0] = b;
+      SIM_W.bids[0] = cand ? cand[o] : o;
       rollOutF(SIM_W, P);
       return ctx ? winValue(SIM_W, ctx, map, 0, false) : simScoreF(SIM_W, 0);
     }, alive, vals, cnt);
@@ -1387,7 +1427,7 @@
       m /= cnt[b];
       if (m > bm) { bm = m; best = b; }
     }
-    return best;
+    return cand ? cand[best] : best;
   }
 
   // ------------------------------------------------------------ players
@@ -1560,7 +1600,7 @@
     expectedTricksCounts, mediumBid, determinize, evaluatePlays, bidStudy, bidStudyClassic, searchBid, beforeCount,
     Sim, simLoad, simAdd, simCopy, simScoreF, rollOutF, choose, resolveF, noneOfF, expLead, PARAMS, HARD, INFER,
     CONFIG, makeConfig, configHash, multOf, tagOf, cfgOf, oppBidOf, worldWeight, worldSampler, handFeatures, cardsBucket, NF,
-    futureOf, futureSizes, winCtx, winChance, setWinPmf, winPmf: () => WIN_PMF, seatMap, replayRound, inferObs, inferWeight, bidNetFeatures, bidNetEval, setBidNet,
+    futureOf, futureSizes, winCtx, winChance, setWinPmf, winPmf: () => WIN_PMF, seatMap, replayRound, inferObs, inferWeight, bidNetFeatures, bidNetEval, bidNetForward, bidNetLoad, setBidNet,
     lastResult: () => ({ w: R_w, wi: R_wi, how: R_how, bonus: R_bonus, next: R_next }), lastChoice: () => ({ id: CH_id, as: CH_as }),
     decideBid, decideCannon, decidePlay, decideAbility, act, cardOdds, unbeatenChance,
   };

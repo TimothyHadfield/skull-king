@@ -105,5 +105,14 @@ test('inference evidence from the replay: the true deal is not ruled out (weight
   assert.ok(k > 50);
 });
 
+test('bid net: features layout and int16 weights decode (phase 5)', () => {
+  const x = AI.bidNetFeatures([0, 1, 2], 4, 1, { kraken: true });
+  assert.strictEqual(x.length, 38);
+  assert.strictEqual(x[0], 1); assert.strictEqual(x[18], 1); assert.strictEqual(x[25], 1); assert.strictEqual(x[30], 1);
+  // int16 little-endian [1, -2, 32767] = bytes 01 00 FE FF FF 7F = base64 "AQD+//9/"
+  const net = AI.bidNetLoad({ layers: [{ W: 'AQD+//9/', Ws: 0.5, b: 'AQD+//9/', bs: 1 }] });
+  assert.deepStrictEqual(Array.from(net.layers[0].W), [0.5, -1, 16383.5]);
+});
+
 console.log(`expert2: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
