@@ -1305,6 +1305,53 @@
     return acc;
   }
 
+  // ------------------------------------------------------------ learned bid model (phase 5)
+  // A small net that predicts, for every bid, the average round points and the trick distribution Expert's
+  // bid study would find (tools/bidnet-data.js labels, tools/bidnet-train.py). Inputs: the hand's card
+  // counts, table size, seat order, rule options, hand size.
+  const BN_F = 38;
+  function bidNetFeatures(hand, players, before, opts, x) {
+    x = x || new Float64Array(BN_F);
+    x.fill(0);
+    const c = hand.length;
+    for (let i = 0; i < c; i++) x[FEAT_OF[hand[i]]]++;
+    x[0] = 1; x[1] = c / 10;
+    x[16 + Math.max(0, Math.min(6, players - 2))] = 1;
+    x[23] = players > 1 ? before / (players - 1) : 0; x[24] = before === 0 ? 1 : 0;
+    opts = opts || {};
+    x[25] = opts.kraken ? 1 : 0; x[26] = opts.whale ? 1 : 0; x[27] = opts.loot ? 1 : 0;
+    x[28 + Math.max(0, Math.min(9, c - 1))] = 1;
+    return x;
+  }
+  let BID_NET = null;
+  const BN_X = new Float64Array(BN_F);
+  // Predicted average points of each bid 0..cards (and, with dist, each bid's trick distribution).
+  function bidNetEval(net, hand, players, before, opts, dist) {
+    let a = bidNetFeatures(hand, players, before, opts, BN_X);
+    for (let l = 0; l < net.layers.length; l++) {
+      const L = net.layers[l], nin = a.length, nout = L.b.length, z = new Float64Array(nout);
+      for (let o = 0; o < nout; o++) {
+        let s = L.b[o];
+        const row = o * nin;
+        for (let i = 0; i < nin; i++) s += L.W[row + i] * a[i];
+        z[o] = l < net.layers.length - 1 && s < 0 ? 0 : s;
+      }
+      a = z;
+    }
+    const c = hand.length, v = [];
+    for (let b = 0; b <= c; b++) v.push(a[b] * 100);
+    if (!dist) return { v };
+    const d = [];
+    for (let b = 0; b <= c; b++) {
+      let m = -Infinity; for (let w = 0; w <= c; w++) m = Math.max(m, a[11 + 11 * b + w]);
+      let s = 0; const row = [];
+      for (let w = 0; w <= c; w++) { const e = Math.exp(a[11 + 11 * b + w] - m); row.push(e); s += e; }
+      d.push(row.map(e => e / s));
+    }
+    return { v, d };
+  }
+  function setBidNet(x) { BID_NET = x || null; }
+
   // The study table puts you in seat 0 and the others in play order after you: real seat of study seat s.
   function seatMap(me, humans, n) {
     const m = new Int8Array(n);
@@ -1513,7 +1560,7 @@
     expectedTricksCounts, mediumBid, determinize, evaluatePlays, bidStudy, bidStudyClassic, searchBid, beforeCount,
     Sim, simLoad, simAdd, simCopy, simScoreF, rollOutF, choose, resolveF, noneOfF, expLead, PARAMS, HARD, INFER,
     CONFIG, makeConfig, configHash, multOf, tagOf, cfgOf, oppBidOf, worldWeight, worldSampler, handFeatures, cardsBucket, NF,
-    futureOf, futureSizes, winCtx, winChance, setWinPmf, winPmf: () => WIN_PMF, seatMap, replayRound, inferObs, inferWeight,
+    futureOf, futureSizes, winCtx, winChance, setWinPmf, winPmf: () => WIN_PMF, seatMap, replayRound, inferObs, inferWeight, bidNetFeatures, bidNetEval, setBidNet,
     lastResult: () => ({ w: R_w, wi: R_wi, how: R_how, bonus: R_bonus, next: R_next }), lastChoice: () => ({ id: CH_id, as: CH_as }),
     decideBid, decideCannon, decidePlay, decideAbility, act, cardOdds, unbeatenChance,
   };
