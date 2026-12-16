@@ -724,28 +724,139 @@
     let s = 0; for (let i = 0; i < 16; i++) s += w[i] * IX[i];
     return s;
   }
-  function worldWeight(S, me, inf) {
+  // inf.mode (Expert v3, phase 3; absent = the "needs tricks" weight below): which evidence weighs a world.
+  //   'bid'  each other player's bid given its WHOLE hand this round (the cards it holds in the world plus
+  //          the ones it has played), by the opponent bid model: floorB + (1 - floorB) exp(-d^2 / 2 sigmaB^2)
+  //   'play' each card the others played this round, replayed with the rollout policy from their hand in
+  //          the world: a card the policy would not have chosen costs a factor `miss`
+  //   'need' the v1 weight (remaining hand vs tricks still needed); modes combine: 'bid+play', 'bid+need', ...
+  // This is policy-based inference (Rebstock et al. 2019, Skat) with our bid model and rollout policy.
+  function worldWeight(S, me, inf, obs) {
     let w = 1;
-    const left = S.cards - S.tricksDone;
-    for (let q = 0; q < S.n; q++) {
-      if (q === me || q === S.ghost) continue;
-      const need = S.bids[q] - S.won[q];
-      if (need < 0 || need > left) continue; // already off its bid: the hand says nothing
-      const d = (inf.lin ? linFit(S, q, inf.lin) : expLead(S, q) * inf.scale + inf.shift) - need;
-      w *= inf.floor + (1 - inf.floor) * Math.exp(-d * d / (2 * inf.sigma * inf.sigma));
+    const mode = obs ? inf.mode : null;
+    if (!mode || mode.indexOf('need') >= 0) {
+      const left = S.cards - S.tricksDone;
+      for (let q = 0; q < S.n; q++) {
+        if (q === me || q === S.ghost) continue;
+        const need = S.bids[q] - S.won[q];
+        if (need < 0 || need > left) continue; // already off its bid: the hand says nothing
+        const d = (inf.lin ? linFit(S, q, inf.lin) : expLead(S, q) * inf.scale + inf.shift) - need;
+        w *= inf.floor + (1 - inf.floor) * Math.exp(-d * d / (2 * inf.sigma * inf.sigma));
+      }
     }
+    if (!mode) return w;
+    if (mode.indexOf('bid') >= 0) {
+      for (let q = 0; q < S.n; q++) {
+        if (q === me || q === S.ghost) continue;
+        const d = origBidFit(S, q, obs, inf.lin) - S.bids[q];
+        w *= inf.floorB + (1 - inf.floorB) * Math.exp(-d * d / (2 * inf.sigmaB * inf.sigmaB));
+      }
+    }
+    if (mode.indexOf('play') >= 0) w *= playLik(S, me, obs, inf);
     return w;
   }
+  // Who played which card this round, rebuilt from the view: the cards in play order, the round's first
+  // leader and the trick rules (the Tigress's use in an older trick is found from who led next and the
+  // tricks won). Null when it can't be rebuilt for sure (pirate abilities change leaders and hands).
+  function replayRound(st) {
+    if (st.abilities || st.phase !== 'play') return null;
+    const n = st.n, ghost = st.ghost == null ? -1 : st.ghost, done = st.tricksDone, cur = st.trick;
+    if (st.played.length !== done * n + cur.length) return null;
+    const curLead = cur.length ? cur[0].p : st.order[0];
+    const lastT = st.lastTrick && st.lastTrick.plays ? st.lastTrick.plays : null;
+    const base = { n, ghost, roundLeader: st.roundLeader };
+    for (const asT of ['pir', 'esc']) {
+      let leader = st.roundLeader, tig = false;
+      const won = new Array(n).fill(0), plays = [];
+      for (let t = 0; t < done; t++) {
+        const order = SK.trickOrder(base, leader), trick = [];
+        for (let i = 0; i < n; i++) {
+          const id = st.played[t * n + i], p = order[i], pl = { p, id };
+          if (CARDS[id].k === 'tig') {
+            if (p === ghost) pl.as = 'esc';
+            else if (t === done - 1 && lastT) { const x = lastT.find(y => y.id === id); pl.as = x && x.as === 'esc' ? 'esc' : 'pir'; }
+            else { pl.as = asT; tig = true; }
+          }
+          trick.push(pl);
+        }
+        const res = resolveTrick(trick);
+        if (res.winner != null) won[res.winner]++;
+        leader = res.next;
+        for (const pl of trick) plays.push(pl);
+      }
+      let ok = leader === curLead;
+      for (let p = 0; p < n && ok; p++) if (won[p] !== st.won[p]) ok = false;
+      if (ok) { for (const t of cur) plays.push({ p: t.p, id: t.id, as: t.as }); return plays; }
+      if (!tig) return null;
+    }
+    return null;
+  }
+  // What the inference needs once per decision: the replayed plays, each seat's played cards, the round's start.
+  function inferObs(st) {
+    const plays = replayRound(st);
+    if (!plays) return null;
+    const by = []; for (let p = 0; p < st.n; p++) by.push([]);
+    for (const pl of plays) by[pl.p].push(pl.id);
+    const order = SK.trickOrder({ n: st.n, ghost: st.ghost, roundLeader: st.roundLeader }, st.roundLeader);
+    const start = { n: st.n, cards: st.cards, scoring: st.scoring, ghost: st.ghost, roundLeader: st.roundLeader, opts: st.opts, played: [],
+      bids: st.bids.map(b => (b == null ? 0 : b)), won: new Array(st.n).fill(0), bonus: new Array(st.n).fill(0), bets: new Array(st.n).fill(0),
+      cannon: st.cannon, alliances: [], trick: [], order, turn: order[0], tricksDone: 0 };
+    return { plays, by, start };
+  }
+  // The opponent bid model's bid for seat q's whole hand this round (world hand + played cards), not rounded.
+  function origBidFit(S, q, obs, lin) {
+    const c = S.cards, b = cardsBucket(c);
+    const w = lin[(S.ghost >= 0 ? 2 : S.n) + ':' + b] || lin['*:' + b];
+    IX.fill(0); IX[0] = 1; IX[1] = c;
+    for (let i = 0; i < S.hl[q]; i++) IX[FEAT_OF[S.hand[q * HS + i]]]++;
+    const by = obs.by[q]; for (let i = 0; i < by.length; i++) IX[FEAT_OF[by[i]]]++;
+    let s = 0; for (let i = 0; i < 16; i++) s += w[i] * IX[i];
+    return s < 0 ? 0 : s > c ? c : s;
+  }
+  // Likelihood of the others' plays this round in the world loaded in S: replay the round from its start.
+  const SIM_R = new Sim(), RH = [];
+  for (let p = 0; p < MAXP; p++) RH.push([]);
+  function playLik(S, me, obs, inf) {
+    for (let p = 0; p < S.n; p++) {
+      const h = RH[p], by = obs.by[p];
+      h.length = 0;
+      for (let i = 0; i < S.hl[p]; i++) h.push(S.hand[p * HS + i]);
+      if (p === S.ghost) { for (let j = by.length - 1; j >= 0; j--) h.push(by[j]); } // the ghost plays from the end of its pile
+      else for (let j = 0; j < by.length; j++) h.push(by[j]);
+    }
+    simLoad(SIM_R, obs.start, RH);
+    const P = obs.P;
+    let L = 1;
+    for (const pl of obs.plays) {
+      const p = pl.p, as = pl.as === 'esc' ? 2 : pl.as === 'pir' ? 1 : 0;
+      if (p !== me && p !== S.ghost) {
+        choose(SIM_R, p, P);
+        if (playGroup(CH_id) !== playGroup(pl.id) || (CK[pl.id] === KT && CH_as !== as)) L *= inf.miss;
+      }
+      simAdd(SIM_R, p, pl.id, as);
+    }
+    return L;
+  }
+  // Weight of one full deal `hands` for seat me (tools/infer-eval.js; positions re-used, so obs is cached).
+  const OBS = new WeakMap(), SIM_I = new Sim();
+  function inferWeight(st, me, hands, inf, policy) {
+    let obs = OBS.get(st);
+    if (obs === undefined) { obs = inferObs(st); if (obs) obs.P = policy || PARAMS; OBS.set(st, obs); }
+    simLoad(SIM_I, st, hands);
+    return worldWeight(SIM_I, me, inf, inf.mode ? obs : null);
+  }
   // Returns a function that loads the next sampled world into Sim T.
-  function worldSampler(st, me, rand, T, inf) {
+  function worldSampler(st, me, rand, T, inf, policy) {
     let cur = null, curW = 0;
     const infer = inf.on && st.phase !== 'bid';
+    const obs = infer && inf.mode ? inferObs(st) : null;
+    if (obs) obs.P = policy || PARAMS;
     return function next() {
       if (!infer) { simLoad(T, st, determinize(st, me, rand)); return; }
       for (let k = cur ? 0 : -4; k < inf.tries; k++) { // a few extra tries before the first world
         const h = determinize(st, me, rand);
         simLoad(T, st, h);
-        const w = worldWeight(T, me, inf);
+        const w = worldWeight(T, me, inf, obs);
         if (!cur || w >= curW || rand() * curW < w) { cur = h; curW = w; }
       }
       simLoad(T, st, cur);
@@ -835,10 +946,12 @@
     hard: Object.freeze({ tag: 'hard@2026-12', policy: Object.freeze(PARAMS), infer: Object.freeze(INFER), work: Object.freeze(HARD), mult: null, oppBid: null }),
     // Expert v1.1 = screening config s9 (tools/configs/s9-b1-oppbid-expert.json), 1x Hard's work.
     // policy: rollout knobs fitted to frozen Hard's plays (tools/policy-fit.js).
+    // v2.0 (phase 2) = v1.1 + win-chance scoring: a simulated round is worth 100 x the chance to win the
+    // game + 0.1 x its round points (tools/configs/p2-win-mix.json; docs/strength/milestones/expert-v2.0.json).
     expert: {
-      tag: 'expert@v1.1', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
+      tag: 'expert@v2.0', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
       infer: Object.assign({}, INFER, { sigma: 0.9, floor: 0.02, tries: 5, lin: OPP_LIN_V2 }),
-      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 },
+      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: null,
     },
   };
   // Node only (tuning and arena runs): SK_EXPERT='{"policy":[...],"mult":{"*":4},...}' changes Expert alone.
@@ -852,6 +965,7 @@
     const c = {
       tag: ch.tag || b.tag, policy: b.policy.slice(), infer: Object.assign({}, b.infer, ch.infer || {}),
       work: Object.assign({}, b.work, ch.work || {}), mult: ch.mult || b.mult, oppBid: ch.oppBid !== undefined ? ch.oppBid : b.oppBid,
+      value: ch.value !== undefined ? ch.value : (b.value || null), endgame: ch.endgame !== undefined ? ch.endgame : (b.endgame || null),
     };
     if (ch.policy) ch.policy.forEach((x, i) => { if (x != null) c.policy[i] = x; });
     return c;
@@ -865,11 +979,101 @@
   function configHash(cfg) {
     const canon = x => (Array.isArray(x) ? '[' + x.map(canon).join(',') + ']'
       : x && typeof x === 'object' ? '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}' : JSON.stringify(x));
-    const s = canon([Array.from(cfg.policy), cfg.infer, cfg.work, cfg.mult, cfg.oppBid]);
+    const parts = [Array.from(cfg.policy), cfg.infer, cfg.work, cfg.mult, cfg.oppBid];
+    if (cfg.value || cfg.endgame) parts.push(cfg.value || null); // v2+: win-chance scoring (v1 hashes unchanged)
+    if (cfg.endgame) parts.push(cfg.endgame);                     // v4+: last-tricks search
+    const s = canon(parts);
     let h = 2166136261;
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
     return (h >>> 0).toString(16).padStart(8, '0');
   }
+
+  // ------------------------------------------------------------ win chance
+  // From Expert v2 (docs/expert-computer-plan.md, phase 2) a simulated round is scored by the seat's
+  // chance of winning the GAME, not its round points: after the round each seat's total is known, and
+  // each seat's later rounds are drawn independently from how Expert scored a round of that size at that
+  // table size (WIN_PMF, fitted on Expert self-play by tools/win-fit.js). Every seat is treated alike.
+  // WIN_PMF["<people>"][cards - 1] = [lo, p0, p1, ...]: chance of a round score of 10 * (lo + i).
+  // Fitted 2026-12-15 on 12,350 Expert v1.1 self-play games (2p 2,000, 3p 150, 4p 8,000, 5p 100, 6p 2,000, 7p/8p 50;
+  // seeds 600,001+): node tools/win-fit.js <rows> --all --pmf out.json
+  let WIN_PMF = {"2":[[-1,0.2215,0,0.51475,0.2045,0.03475,0.02,0.0035,0.00075,0,0.00025],[-2,0.11525,0.1585,0,0,0.60775,0.03375,0.0525,0.017,0.01025,0.00325,0.0015,0,0.00025],[-3,0.098,0.02625,0.23175,0,0,0.16975,0.2775,0.12025,0.03725,0.02425,0.00825,0.00375,0.00275,0.00025],[-4,0.068,0.0055,0.04675,0.28575,0,0,0.11,0.02025,0.3165,0.04375,0.055,0.02325,0.0145,0.008,0.00225,0.0005],[-5,0.06025,0.00025,0.00875,0.064,0.295,0,0,0.04625,0.0125,0.13825,0.19,0.095,0.036,0.02825,0.016,0.00525,0.0025,0.001,0.0005,0.00025],[-6,0.0555,0,0.00075,0.009,0.06725,0.3075,0,0,0.02075,0.00475,0.10225,0.04825,0.222,0.045,0.053,0.034,0.01525,0.00975,0.0035,0.00125,0.00025],[-7,0.0375,0,0,0.0015,0.01025,0.08225,0.3115,0,0,0.009,0.0025,0.07925,0.03275,0.0955,0.14675,0.06925,0.05125,0.03125,0.01975,0.00975,0.00525,0.00325,0.00125,0,0,0,0.00025],[-8,0.03925,0,0,0.00025,0.001,0.01,0.08775,0.31725,0,0,0.002,0.001,0.04625,0.02425,0.09175,0.04925,0.16075,0.04625,0.05125,0.0325,0.01975,0.011,0.00325,0.00275,0.00175,0.00025,0.0005],[-9,0.038,0,0,0,0.0005,0.001,0.01125,0.092,0.31025,0,0,0.00025,0,0.028,0.01075,0.0705,0.043,0.07625,0.1235,0.0665,0.04575,0.03425,0.0245,0.014,0.0045,0.0025,0.00175,0.00075,0.00025],[-10,0.03255,0,0,0,0.00049,0.00073,0.00171,0.01395,0.09912,0.30739,0,0,0,0,0.01199,0.00759,0.06021,0.03696,0.0744,0.04846,0.12237,0.0465,0.04626,0.03353,0.02643,0.01346,0.00783,0.00587,0.00171,0.00024,0.00024]],"3":[[-1,0.18444,0,0.56667,0.21333,0.02,0.01333,0,0.00222],[-2,0.14222,0.14222,0,0,0.60444,0.03778,0.04667,0.01111,0.00667,0.00222,0.00667],[-3,0.14444,0.02667,0.14889,0,0,0.19333,0.32889,0.09556,0.04,0.01333,0.00444,0.00444],[-4,0.09111,0.00889,0.06222,0.23556,0,0,0.09111,0.02,0.37778,0.03778,0.05111,0.00889,0.01111,0.00444],[-5,0.07778,0.00444,0.00667,0.04667,0.23778,0,0,0.07778,0.01111,0.15778,0.23333,0.07111,0.04222,0.02,0.00222,0.00667,0.00222,0,0.00222],[-6,0.05111,0,0.00444,0.00889,0.07111,0.29778,0,0,0.03111,0.00444,0.14222,0.03556,0.23556,0.05333,0.02667,0.02,0.01111,0.00444,0.00222],[-7,0.03778,0,0,0.00889,0.01556,0.07556,0.27556,0,0,0.02222,0.01333,0.13333,0.03333,0.10889,0.14889,0.06222,0.03111,0.01111,0.01778,0,0,0.00222,0,0.00222],[-8,0.06667,0,0,0.00222,0.00222,0.00667,0.08222,0.32667,0,0,0.00222,0,0.07778,0.03111,0.08889,0.05111,0.17333,0.04,0.02444,0.01333,0.00889,0.00222],[-9,0.04222,0,0,0.00222,0.00222,0.00222,0.01333,0.08,0.32,0,0,0,0,0.08,0.02444,0.08444,0.04444,0.07333,0.13111,0.03556,0.03111,0.02444,0.00444,0.00444],[-10,0.03441,0,0,0,0,0.00215,0.01505,0.02796,0.11183,0.33118,0,0,0,0,0.03871,0.01935,0.07957,0.03871,0.06237,0.03441,0.12688,0.02796,0.02796,0.0086,0.0043,0.0043,0,0.00215,0.00215]],"4":[[-1,0.15931,0,0.65763,0.13397,0.02228,0.01959,0.00525,0.00141,0.00016,0.00038,0.00003],[-2,0.10472,0.12587,0,0,0.67272,0.03466,0.03756,0.01231,0.00744,0.00284,0.00134,0.00028,0.00022,0.00003],[-3,0.12197,0.01862,0.15059,0,0,0.13878,0.43925,0.07231,0.02809,0.01766,0.00784,0.00316,0.00125,0.00034,0.00006,0.00006],[-4,0.12297,0.0025,0.02831,0.17778,0,0,0.1,0.02312,0.44625,0.04088,0.03081,0.01503,0.00688,0.00322,0.00147,0.00047,0.00016,0.00009,0.00006],[-5,0.117,0.00019,0.0045,0.03494,0.20603,0,0,0.05766,0.01688,0.11238,0.35122,0.04437,0.02488,0.01631,0.00825,0.00309,0.00134,0.00075,0.00009,0.00009,0,0.00003],[-6,0.11544,0.00003,0.00122,0.00537,0.04263,0.23216,0,0,0.026,0.00788,0.10775,0.05031,0.32256,0.03559,0.02384,0.01528,0.00734,0.00331,0.00187,0.00091,0.00028,0.00022],[-7,0.10644,0,0.00056,0.00225,0.00884,0.04916,0.23928,0,0,0.0165,0.0055,0.09481,0.04616,0.06691,0.28541,0.03334,0.01984,0.01238,0.00628,0.00387,0.00134,0.00072,0.00028,0.00009,0.00003],[-8,0.10031,0,0.00003,0.00063,0.00269,0.01216,0.05634,0.2475,0,0,0.00791,0.003,0.08147,0.041,0.07075,0.047,0.25875,0.02822,0.01909,0.01078,0.00613,0.00294,0.00197,0.00069,0.00044,0.00013,0.00006,0.00003],[-9,0.10134,0,0,0.00006,0.00059,0.00431,0.01444,0.06234,0.24941,0,0,0.00287,0.00084,0.06144,0.03341,0.06956,0.04512,0.05028,0.24103,0.024,0.01744,0.01028,0.00553,0.003,0.00162,0.00053,0.00031,0.00009,0.00013],[-10,0.10372,0,0,0,0.00042,0.00114,0.00521,0.0155,0.06552,0.25235,0,0,0.0006,0.00033,0.04169,0.02438,0.06309,0.04434,0.05159,0.03886,0.23041,0.02318,0.01574,0.01008,0.00563,0.00316,0.00178,0.00078,0.00015,0.00024,0.00006,0.00003,0.00003]],"5":[[-1,0.116,0,0.732,0.11,0.022,0.012,0.004,0.002,0,0.002],[-2,0.088,0.104,0,0,0.71,0.042,0.032,0.016,0,0.006,0.002],[-3,0.112,0.016,0.09,0,0,0.136,0.554,0.052,0.022,0.004,0.012,0,0.002],[-4,0.126,0.002,0.034,0.114,0,0,0.088,0.026,0.512,0.032,0.034,0.014,0.01,0.008],[-5,0.166,0,0,0.03,0.156,0,0,0.046,0.024,0.068,0.42,0.044,0.022,0.012,0.004,0.004,0.004],[-6,0.164,0,0.002,0.004,0.026,0.144,0,0,0.016,0.01,0.068,0.052,0.436,0.022,0.022,0.008,0.014,0.006,0.002,0.004],[-7,0.146,0,0.002,0,0.002,0.03,0.192,0,0,0.014,0.002,0.06,0.046,0.042,0.378,0.032,0.01,0.018,0.008,0.01,0.004,0.004],[-8,0.146,0,0,0,0.002,0.008,0.032,0.184,0,0,0,0,0.05,0.016,0.054,0.056,0.384,0.028,0.01,0.02,0.008,0,0,0,0,0.002],[-9,0.146,0,0,0,0,0,0.01,0.044,0.168,0,0,0,0.002,0.034,0.018,0.048,0.04,0.042,0.372,0.022,0.02,0.018,0.012,0.002,0.002],[-10,0.175,0,0,0,0,0,0.00577,0.00385,0.05385,0.17308,0,0,0,0,0.01731,0.00962,0.03269,0.02885,0.03654,0.03462,0.36346,0.01731,0.00769,0.00962,0.01154,0.01154,0,0.00577,0,0,0.00192]],"6":[[-1,0.10933,0,0.77483,0.06783,0.0185,0.01817,0.0065,0.00317,0.00058,0.00083,0.00017,0.00008],[-2,0.08125,0.08167,0,0,0.747,0.03192,0.033,0.0135,0.00733,0.00225,0.00117,0.00033,0.00025,0.00033],[-3,0.10567,0.00558,0.10125,0,0,0.11067,0.57958,0.04467,0.02517,0.01375,0.00708,0.00267,0.002,0.001,0.00067,0.00025],[-4,0.13992,0.00083,0.0125,0.10717,0,0,0.06783,0.0215,0.56383,0.02983,0.02383,0.01425,0.0085,0.00517,0.00225,0.00142,0.00058,0.00008,0.00033,0.00008,0,0,0.00008],[-5,0.16858,0.00008,0.00167,0.0185,0.10442,0,0,0.03333,0.0125,0.04275,0.531,0.03183,0.02142,0.01367,0.008,0.0055,0.00267,0.00192,0.00142,0.00058,0.00008,0,0,0.00008],[-6,0.16867,0,0.00017,0.00258,0.01942,0.11692,0,0,0.014,0.00542,0.04833,0.03792,0.50408,0.0295,0.02117,0.01242,0.00808,0.00558,0.00217,0.00158,0.00092,0.00058,0.00017,0.00017,0,0,0.00008,0.00008],[-7,0.18192,0,0.00033,0.001,0.00367,0.01975,0.12325,0,0,0.00542,0.0025,0.03817,0.03042,0.0365,0.478,0.02567,0.01683,0.01375,0.00817,0.00567,0.00425,0.00233,0.00092,0.00067,0.0005,0.00017,0.00008,0,0.00008],[-8,0.17483,0,0,0.00025,0.00067,0.0045,0.02567,0.13083,0,0,0.00167,0.0005,0.03108,0.02692,0.03633,0.03225,0.45358,0.02417,0.01792,0.01408,0.00933,0.00625,0.00375,0.00208,0.00158,0.00083,0.00033,0.00042,0,0.00008,0.00008],[-9,0.16817,0,0,0.00008,0.00025,0.00117,0.00458,0.02742,0.14333,0,0,0.00058,0.00083,0.01917,0.01675,0.03025,0.03242,0.03133,0.44292,0.0215,0.01742,0.01225,0.00992,0.00717,0.00467,0.00333,0.0015,0.00075,0.00125,0.00067,0.00025,0.00008],[-10,0.17556,0,0,0,0,0.00016,0.00087,0.00469,0.03074,0.14029,0,0,0.0004,0.00024,0.00834,0.00882,0.02113,0.02494,0.03186,0.029,0.43605,0.02288,0.01732,0.01358,0.01065,0.00755,0.00493,0.00326,0.00222,0.00159,0.00119,0.00095,0.0004,0.00016,0.00008,0.00008,0,0.00008]],"7":[[-1,0.08286,0,0.82,0.03429,0.02571,0.01714,0.01143,0.00571,0.00286],[-2,0.06,0.07429,0,0,0.77429,0.03143,0.03429,0.01714,0.00286,0.00286,0.00286],[-3,0.09143,0.00857,0.08,0,0,0.1,0.63714,0.03143,0.02286,0.02,0.00571,0.00286],[-4,0.10857,0.00286,0.01143,0.08571,0,0,0.05143,0.01143,0.62857,0.03143,0.01429,0.01429,0.01143,0.01143,0.00571,0.00857,0.00286],[-5,0.12857,0,0.00286,0.00857,0.08,0,0,0.02571,0.02286,0.03714,0.59429,0.03143,0.02571,0.01429,0.01714,0.00571,0,0.00286,0,0.00286],[-6,0.15143,0,0,0.00571,0.03429,0.12286,0,0,0.00857,0.00286,0.01714,0.01429,0.56857,0.02,0.01429,0.00857,0.01143,0.00286,0.00286,0.00571,0.00286,0.00286,0,0,0,0.00286],[-7,0.13429,0,0,0,0,0.00857,0.11714,0,0,0.00286,0,0.02857,0.03143,0.04286,0.54571,0.03143,0.01429,0.02286,0.00857,0.00571,0.00286,0,0,0,0.00286],[-8,0.14,0,0,0,0,0.00286,0.01429,0.12286,0,0,0,0,0.02571,0.01143,0.03714,0.03429,0.52286,0.01143,0.02,0.02286,0.00857,0.00857,0.00571,0,0.00857,0.00286],[-9,0.17429,0,0,0,0,0,0,0.03143,0.12286,0,0,0.00286,0,0.00286,0.00286,0.01714,0.02286,0.02,0.50286,0.02286,0.01714,0.01143,0.01714,0.01143,0.00286,0,0.00571,0.00286,0,0.00571,0.00286],[-10,0.1044,0,0,0,0,0,0,0.00549,0.02747,0.11264,0,0,0,0,0.00275,0.00824,0.02473,0.01648,0.01374,0.03571,0.53846,0.02747,0.02747,0.01923,0.01923,0.00275,0.00549,0.00549,0.00275]],"8":[[-1,0.09,0,0.8275,0.0225,0.0225,0.015,0.01,0.005,0.0075],[-2,0.06,0.0675,0,0,0.7825,0.03,0.035,0.02,0.0025,0.0025],[-3,0.095,0,0.06,0,0,0.07,0.71,0.0275,0.0125,0.015,0.0075,0,0,0,0.0025],[-4,0.0975,0.0025,0.0075,0.07,0,0,0.0525,0.01,0.67,0.035,0.0175,0.005,0.01,0.005,0.0025,0.0025,0.0025,0.01],[-5,0.12,0,0.005,0.0075,0.0775,0,0,0.025,0.0075,0.0125,0.6375,0.0325,0.0225,0.0125,0.0075,0.0125,0.0075,0.0075,0.0025,0.0025],[-6,0.1475,0,0,0,0.025,0.1175,0,0,0.005,0.0025,0.02,0.0225,0.59,0.02,0.005,0.015,0.0075,0.005,0.0075,0.005,0.0025,0,0,0,0,0.0025],[-7,0.115,0,0,0,0.0025,0.005,0.12,0,0,0,0,0.02,0.02,0.035,0.59,0.0175,0.0075,0.015,0.02,0.01,0.0075,0.0025,0.01,0,0.0025],[-8,0.13245,0,0,0,0,0.00083,0.01325,0.0952,0,0,0.00166,0.00248,0.00745,0.0149,0.02235,0.02401,0.57533,0.02152,0.02235,0.01656,0.00828,0.01821,0.00828,0.00662,0.00331,0.00166,0.00166,0.00166]]};
+  const FUT = new Map();
+  function pmfOf(humans, c) {
+    let best = null, bd = 99;
+    for (const k in WIN_PMF) { const d = Math.abs(+k - humans); if (d < bd && WIN_PMF[k][c - 1]) { bd = d; best = k; } }
+    return best ? WIN_PMF[best][c - 1] : [0, 1];
+  }
+  // Distribution of the sum of later rounds (in 10-point bins) plus G[i] = P(sum < lo + i) + P(sum = lo + i) / 2.
+  function futureOf(humans, sizes) {
+    const key = humans + ':' + sizes.join(',');
+    let f = FUT.get(key);
+    if (f) return f;
+    let lo = 0, p = new Float64Array([1]);
+    for (const c of sizes) {
+      const q = pmfOf(humans, c), ql = q[0], qn = q.length - 1;
+      const r = new Float64Array(p.length + qn - 1);
+      for (let i = 0; i < p.length; i++) { if (p[i] === 0) continue; for (let j = 0; j < qn; j++) r[i + j] += p[i] * q[j + 1]; }
+      lo += ql; p = r;
+      let a = 0, b = p.length; // trim tails under 1e-7
+      while (a < b - 1 && p[a] < 1e-7) a++;
+      while (b > a + 1 && p[b - 1] < 1e-7) b--;
+      if (a > 0 || b < p.length) { p = p.slice(a, b); lo += a; }
+    }
+    let s = 0; for (let i = 0; i < p.length; i++) s += p[i];
+    const G = new Float64Array(p.length);
+    let below = 0;
+    for (let i = 0; i < p.length; i++) { p[i] /= s; G[i] = below + p[i] / 2; below += p[i]; }
+    f = { lo, p, G, len: p.length };
+    if (FUT.size > 200) FUT.clear();
+    FUT.set(key, f);
+    return f;
+  }
+  // Rounds still to come after the current one (a tie-break round counts as the last).
+  function futureSizes(st) {
+    const planned = SK.SCHEDULES[st.schedule] ? SK.SCHEDULES[st.schedule].sizes.length : 10;
+    const out = [];
+    for (let r = st.round + 1; r <= planned; r++) out.push(SK.cardsFor(st, r));
+    return out;
+  }
+  // What a seat needs to score a round by win chance (null: score by round points, as v1).
+  function winCtx(st, me, cfg) {
+    if (!cfg || !cfg.value || st.scoring === 'rascal' || !st.scores) return null;
+    return { me, n: st.n, ghost: st.ghost == null ? -1 : st.ghost, base: st.scores.slice(), fut: futureOf(st.humans, futureSizes(st)),
+      mix: cfg.value.mix || 0, T: new Float64Array(st.n), gap: new Int32Array(st.n) };
+  }
+  // Chance that seat ctx.me wins the game when the totals after this round are ctx.T.
+  function winChance(ctx) {
+    const T = ctx.T, me = ctx.me, f = ctx.fut, gap = ctx.gap, len = f.len, lo = f.lo, p = f.p, G = f.G;
+    let k = 0;
+    for (let q = 0; q < ctx.n; q++) if (q !== me && q !== ctx.ghost) gap[k++] = Math.round((T[me] - T[q]) / 10);
+    let sum = 0;
+    for (let i = 0; i < len; i++) {
+      let prod = p[i];
+      if (prod < 1e-12) continue;
+      for (let j = 0; j < k && prod > 0; j++) {
+        const idx = i + gap[j];
+        if (idx < 0) prod = 0; else if (idx < len) prod *= G[idx];
+      }
+      sum += prod;
+    }
+    return sum;
+  }
+  // A finished simulated round's value for ctx.me: 100 x win chance (+ mix x its round points, which also
+  // breaks ties when the game is already decided). map[s] = real seat of sim seat s (null: the same);
+  // meSim = ctx.me's sim seat; cannon: score that seat as if it fired Cannonball.
+  function winValue(S, ctx, map, meSim, cannon) {
+    const T = ctx.T;
+    let mine = 0;
+    for (let s = 0; s < S.n; s++) {
+      if (s === S.ghost) continue;
+      const real = map ? map[s] : s;
+      const pts = simScoreF(S, s, s === meSim && cannon ? true : null);
+      if (s === meSim) mine = pts;
+      T[real] = ctx.base[real] + pts;
+    }
+    return 100 * winChance(ctx) + ctx.mix * mine;
+  }
+  function setWinPmf(x) { WIN_PMF = x || {}; FUT.clear(); }
 
   // Groups cards that play the same in a simulation (any escape, either mermaid,
   // any pirate), so each is tried once.
@@ -895,22 +1099,24 @@
       if (seen[key] == null) { seen[key] = uniq.length; uniq.push(o); }
       o.g = seen[key];
     }
-    if (uniq.length > 1) {
+    if (uniq.length > 1 && cfg.endgame && st.hands[me].length <= cfg.endgame.cards) {
+      endgame(st, me, rand, cfg, uniq, Math.max(16, Math.round(cfg.endgame.worlds * mult)));
+    } else if (uniq.length > 1) {
       let per = -1; // card plays in one rollout
       for (let p = 0; p < st.n; p++) per += st.hands[p] ? st.hands[p].length : st.handCounts[p];
       const scale = Math.max(0.25, Math.min(1.5, (effort || 40) / 40));
       const maxRuns = Math.floor(W.plays * mult * scale / Math.max(1, per));
       const maxWorlds = Math.round(W.maxWorlds * mult);
       const vals = uniq.map(() => new Float32Array(maxWorlds)), alive = new Uint8Array(uniq.length), cnt = new Int32Array(uniq.length);
-      const nextWorld = worldSampler(st, me, rand, SIM_T, cfg.infer);
-      const P = cfg.policy;
+      const nextWorld = worldSampler(st, me, rand, SIM_T, cfg.infer, cfg.policy);
+      const P = cfg.policy, ctx = winCtx(st, me, cfg);
       let loaded = -1;
       race(uniq.length, maxWorlds, maxRuns, W.minWorlds, (o, s) => {
         if (loaded !== s) { nextWorld(); loaded = s; }
         simCopy(SIM_W, SIM_T);
         simAdd(SIM_W, me, uniq[o].id, uniq[o].as === 'esc' ? 2 : uniq[o].as === 'pir' ? 1 : 0);
         rollOutF(SIM_W, P);
-        return simScoreF(SIM_W, me);
+        return ctx ? winValue(SIM_W, ctx, null, me, false) : simScoreF(SIM_W, me);
       }, alive, vals, cnt);
       // an option dropped early keeps the average of the worlds it did play
       uniq.forEach((u, o) => { let sum = 0; for (let i = 0; i < cnt[o]; i++) sum += vals[o][i]; u.ev = sum / cnt[o]; u.n = cnt[o]; });
@@ -919,6 +1125,82 @@
     for (const o of opts) delete o.g;
     opts.sort((a, b) => b.ev - a.ev);
     return opts;
+  }
+
+  // ------------------------------------------------------------ last tricks (Expert v4, phase 4)
+  // With few cards left, plain sampling lets the rollout policy make this seat's LATER moves too. Here they
+  // are searched instead, alpha-mu style (Cazenave & Ventos 2019): over a fixed set of sampled worlds, at each
+  // of this seat's later turns one move is chosen for all worlds that look the same from the seat (same cards
+  // seen since the root), the move with the best total over those worlds. The others play the rollout policy.
+  const EG_POOL = [], EG_ROOT = [];
+  function egSims(depth, k) { const a = EG_POOL[depth] || (EG_POOL[depth] = []); while (a.length < k) a.push(new Sim()); return a; }
+  const EG_OID = [], EG_OAS = [];
+  // This seat's options in Sim S (escapes, pirates, mermaids each tried once).
+  function egOptions(S, me, outId, outAs) {
+    const base = me * HS, L = S.hl[me], ls = S.sLegal;
+    const follow = ls >= 0 && S.pm[me * 4 + ls] !== 0;
+    const seen = {};
+    let k = 0;
+    for (let i = 0; i < L; i++) {
+      const id = S.hand[base + i];
+      if (follow && CK[id] === KN && CSU[id] !== ls) continue;
+      const g = playGroup(id);
+      if (CK[id] === KT) { if (!seen['t1']) { seen['t1'] = 1; outId[k] = id; outAs[k++] = 1; } if (!seen['t2']) { seen['t2'] = 1; outId[k] = id; outAs[k++] = 2; } continue; }
+      if (seen[g]) continue;
+      seen[g] = 1; outId[k] = id; outAs[k++] = 0;
+    }
+    return k;
+  }
+  // The others play (rollout policy) until it is seat me's turn or the round ends; returns what me saw.
+  function egAdvance(S, me, P) {
+    let key = '';
+    while (S.tricksDone < S.cards && S.turn !== me) {
+      const p = S.turn;
+      if (S.hl[p] === 0) return key + '!';
+      let id, as;
+      if (p === S.ghost) { id = S.hand[p * HS + S.hl[p] - 1]; as = 2; } else { choose(S, p, P); id = CH_id; as = CH_as; }
+      key += playGroup(id) + (as === 2 ? 'e' : '') + ',';
+      simAdd(S, p, id, as);
+    }
+    return key;
+  }
+  function egValue(S, me, ctx) { return ctx ? winValue(S, ctx, null, me, false) : simScoreF(S, me); }
+  // states[0..cnt-1]: worlds at seat me's turn, all looking the same to me. Returns the best total value;
+  // at the root (totals given) also each option's total.
+  function egNode(states, cnt, me, P, ctx, depth, totals) {
+    const oid = EG_OID[depth] || (EG_OID[depth] = new Uint8Array(40)), oas = EG_OAS[depth] || (EG_OAS[depth] = new Uint8Array(40));
+    const no = totals ? totals.n : egOptions(states[0], me, oid, oas);
+    if (totals) for (let o = 0; o < no; o++) { oid[o] = totals.id[o]; oas[o] = totals.as[o]; }
+    const kids = egSims(depth, cnt), keys = new Array(cnt);
+    let best = -Infinity;
+    for (let o = 0; o < no; o++) {
+      for (let i = 0; i < cnt; i++) { simCopy(kids[i], states[i]); simAdd(kids[i], me, oid[o], oas[o]); keys[i] = egAdvance(kids[i], me, P); }
+      let total = 0;
+      if (kids[0].tricksDone >= kids[0].cards || kids[0].hl[me] === 0) {
+        for (let i = 0; i < cnt; i++) total += egValue(kids[i], me, ctx);
+      } else {
+        const groups = new Map();
+        for (let i = 0; i < cnt; i++) { const g = groups.get(keys[i]); if (g) g.push(kids[i]); else groups.set(keys[i], [kids[i]]); }
+        for (const g of groups.values()) {
+          if (g[0].tricksDone >= g[0].cards) { for (const S of g) total += egValue(S, me, ctx); continue; }
+          total += egNode(g, g.length, me, P, ctx, depth + 1, null);
+        }
+      }
+      if (totals) totals.v[o] = total;
+      if (total > best) best = total;
+    }
+    return best;
+  }
+  // Root: uniq options (as in evaluatePlays) over W worlds; sets u.ev / u.n.
+  function endgame(st, me, rand, cfg, uniq, W) {
+    const nextWorld = worldSampler(st, me, rand, SIM_T, cfg.infer, cfg.policy);
+    while (EG_ROOT.length < W) EG_ROOT.push(new Sim());
+    const roots = EG_ROOT;
+    for (let s = 0; s < W; s++) { nextWorld(); simCopy(roots[s], SIM_T); }
+    const totals = { n: uniq.length, id: new Uint8Array(uniq.length), as: new Uint8Array(uniq.length), v: new Float64Array(uniq.length) };
+    uniq.forEach((u, o) => { totals.id[o] = u.id; totals.as[o] = u.as === 'esc' ? 2 : u.as === 'pir' ? 1 : 0; });
+    egNode(roots, W, me, cfg.policy, winCtx(st, me, cfg), 0, totals);
+    uniq.forEach((u, o) => { u.ev = totals.v[o] / W; u.n = W; });
   }
 
   // ------------------------------------------------------------ bidding
@@ -997,6 +1279,7 @@
       for (let b = 0; b <= t.cards; b++) acc.bids.push({ bid: b, hit: 0, pts: 0, ptsCannon: 0, dist: new Array(t.cards + 1).fill(0) });
     }
     const rascal = t.fake.scoring === 'rascal';
+    const ctx = spec.ctx || null, map = ctx ? seatMap(ctx.me, spec.players, t.n) : null; // Expert v2: win chance
     for (let s = 0; s < spec.samples; s++) {
       bidDeal(t, rand, SIM_T, cfg.oppBid);
       for (const row of acc.bids) {
@@ -1006,8 +1289,8 @@
         const w = SIM_W.won[0];
         row.dist[w]++;
         if (w === row.bid) row.hit++;
-        row.pts += simScoreF(SIM_W, 0);
-        if (rascal) row.ptsCannon += simScoreF(SIM_W, 0, true);
+        row.pts += ctx ? winValue(SIM_W, ctx, map, 0, false) : simScoreF(SIM_W, 0);
+        if (rascal) row.ptsCannon += ctx ? winValue(SIM_W, ctx, map, 0, true) : simScoreF(SIM_W, 0, true);
       }
       acc.samples++;
     }
@@ -1022,6 +1305,13 @@
     return acc;
   }
 
+  // The study table puts you in seat 0 and the others in play order after you: real seat of study seat s.
+  function seatMap(me, humans, n) {
+    const m = new Int8Array(n);
+    for (let s = 0; s < n; s++) m[s] = s < humans ? (me + s) % humans : s;
+    return m;
+  }
+
   // Hard's bid: the same study as the advisor, but run as a race, so the bids
   // that are clearly worse stop early and the close ones get many more deals.
   function searchBid(spec, rand, cfg) {
@@ -1034,13 +1324,14 @@
     const maxRuns = Math.floor(W.bidPlays * mult / (t.n * t.cards));
     const vals = [], alive = new Uint8Array(nB), cnt = new Int32Array(nB);
     for (let b = 0; b < nB; b++) vals.push(new Float32Array(maxWorlds));
+    const ctx = spec.ctx || null, map = ctx ? seatMap(ctx.me, spec.players, t.n) : null;
     let loaded = -1;
     race(nB, maxWorlds, maxRuns, W.minWorlds, (b, s) => {
       if (loaded !== s) { bidDeal(t, rand, SIM_T, cfg.oppBid); loaded = s; }
       simCopy(SIM_W, SIM_T);
       SIM_W.bids[0] = b;
       rollOutF(SIM_W, P);
-      return simScoreF(SIM_W, 0);
+      return ctx ? winValue(SIM_W, ctx, map, 0, false) : simScoreF(SIM_W, 0);
     }, alive, vals, cnt);
     let best = 0, bm = -Infinity;
     for (let b = 0; b < nB; b++) {
@@ -1069,7 +1360,7 @@
     const c = cfgOf(level, cfg);
     if (c) {
       return { bid: searchBid({ hand, players: st.humans, before: beforeCount(st, seat), opts: st.opts,
-        scoring: st.scoring, ghost: st.ghost >= 0 }, rand, c) };
+        scoring: st.scoring, ghost: st.ghost >= 0, ctx: winCtx(st, seat, c) }, rand, c) };
     }
     let b = mediumBid(hand, others, st.cards, countsOf(SK.deckIds(st.opts)));
     if (level === 'easy') {
@@ -1086,7 +1377,8 @@
     // Medium looks at a small sample of deals, Hard and Expert at a much bigger one.
     const c = cfgOf(level, cfg);
     const spec = { hand: st.hands[seat], players: st.humans, before: beforeCount(st, seat), opts: st.opts,
-      scoring: 'rascal', ghost: st.ghost >= 0, samples: c ? Math.round(c.work.cannonDeals * multOf(c, st.humans)) : 16, rand, cfg: c };
+      scoring: 'rascal', ghost: st.ghost >= 0, samples: c ? Math.round(c.work.cannonDeals * multOf(c, st.humans)) : 16, rand, cfg: c,
+      ctx: winCtx(st, seat, c) };
     const acc = c ? bidStudy(spec) : bidStudyClassic(spec);
     const row = acc.bids[st.bids[seat]];
     return { on: row.avgCannon > row.avg };
@@ -1221,6 +1513,7 @@
     expectedTricksCounts, mediumBid, determinize, evaluatePlays, bidStudy, bidStudyClassic, searchBid, beforeCount,
     Sim, simLoad, simAdd, simCopy, simScoreF, rollOutF, choose, resolveF, noneOfF, expLead, PARAMS, HARD, INFER,
     CONFIG, makeConfig, configHash, multOf, tagOf, cfgOf, oppBidOf, worldWeight, worldSampler, handFeatures, cardsBucket, NF,
+    futureOf, futureSizes, winCtx, winChance, setWinPmf, winPmf: () => WIN_PMF, seatMap, replayRound, inferObs, inferWeight,
     lastResult: () => ({ w: R_w, wi: R_wi, how: R_how, bonus: R_bonus, next: R_next }), lastChoice: () => ({ id: CH_id, as: CH_as }),
     decideBid, decideCannon, decidePlay, decideAbility, act, cardOdds, unbeatenChance,
   };

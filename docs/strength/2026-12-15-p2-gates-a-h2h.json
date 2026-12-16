@@ -1,0 +1,48 @@
+{
+ "kind": "skull-king-arena",
+ "version": 2,
+ "commit": "12c922b",
+ "date": "2026-12-16T00:46:45.465Z",
+ "host": "AMD EPYC 9V74 80-Core Processor",
+ "runs": [
+  {
+   "a": "new:expert",
+   "b": "new:expert:docs/strength/milestones/expert-v1.1.json",
+   "tagA": "expert@v2.0/b1/s0/neutral",
+   "tagB": "expert@v1.1/b1/s0/neutral",
+   "cfgA": "fa1e5c87",
+   "cfgB": "4f5da4b0",
+   "players": 4,
+   "variant": "base",
+   "games": 4000,
+   "seedFrom": 20001,
+   "seedTo": 24000,
+   "winShare": 0.29,
+   "winShareCi": 0.0141,
+   "lo": 0.2759,
+   "hi": 0.3041,
+   "fairShare": 0.25,
+   "verdict": "A above fair share",
+   "bySeatA": [
+    0.312,
+    0.261,
+    0.291,
+    0.296
+   ],
+   "scoreA": 207,
+   "scoreOthers": 211,
+   "gap": -3.7,
+   "gapCi": 5.2,
+   "bidHitA": 0.6391,
+   "bidHitACi": 0.0046,
+   "bidHitOthers": 0.638,
+   "msPerMoveA": 32.4,
+   "maxMsA": 371,
+   "maxMsOthers": 368,
+   "dealWaitOthersMax": 324,
+   "dealWaitAMax": 193,
+   "secondsPerGameCpu": 8.26,
+   "text": "new:expert in one seat vs 3x new:expert:docs/strength/milestones/expert-v1.1.json, 4 players, base, 4000 games: win share 29.0% ± 1.4 [27.6–30.4] (fair 25.0%), score 207 vs 211, gap -3.7 ± 5.2, bids hit 63.9% ± 0.5 vs 63.8%"
+  }
+ ]
+}
