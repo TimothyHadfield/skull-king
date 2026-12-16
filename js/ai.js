@@ -948,10 +948,12 @@
     // policy: rollout knobs fitted to frozen Hard's plays (tools/policy-fit.js).
     // v2.0 (phase 2) = v1.1 + win-chance scoring: a simulated round is worth 100 x the chance to win the
     // game + 0.1 x its round points (tools/configs/p2-win-mix.json; docs/strength/milestones/expert-v2.0.json).
+    // v2.1 (phase 4) = v2.0 + last-tricks search with 4 or fewer cards in hand, 200 shared worlds
+    // (tools/configs/p4-endgame.json).
     expert: {
-      tag: 'expert@v2.0', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
+      tag: 'expert@v2.1', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
       infer: Object.assign({}, INFER, { sigma: 0.9, floor: 0.02, tries: 5, lin: OPP_LIN_V2 }),
-      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: null,
+      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: { cards: 4, worlds: 200 },
     },
   };
   // Node only (tuning and arena runs): SK_EXPERT='{"policy":[...],"mult":{"*":4},...}' changes Expert alone.
@@ -982,7 +984,7 @@
       : x && typeof x === 'object' ? '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}' : JSON.stringify(x));
     const parts = [Array.from(cfg.policy), cfg.infer, cfg.work, cfg.mult, cfg.oppBid];
     if (cfg.value || cfg.endgame) parts.push(cfg.value || null); // v2+: win-chance scoring (v1 hashes unchanged)
-    if (cfg.endgame) parts.push(cfg.endgame);                     // v4+: last-tricks search
+    if (cfg.endgame) parts.push(cfg.endgame);                     // v2.1+: last-tricks search
     if (cfg.bidNet) parts.push(['bidNet', cfg.bidNet]);           // phase 5: the learned bid model prunes the bid race
     const s = canon(parts);
     let h = 2166136261;
