@@ -11,7 +11,7 @@
   // p = s / (s + (1 - s) / 3); difference = 400·log10(p / (1 − p)), rounded to 10. Easy anchored at 1200.
   //   Medium 46% vs 3 Easy -> p 0.72 -> +160.   Hard 76% vs 3 Medium -> p 0.90 -> +390.
   //   Expert vs 3 frozen Hard (docs/expert-computer-plan.md gate run) -> EXPERT_DIFF.
-  const LEVELS = [{ id: 'easy', name: 'Easy', rating: 1200 }, { id: 'medium', name: 'Medium', rating: 1360 }, { id: 'hard', name: 'Hard', rating: 1750 }, { id: 'expert', name: 'Expert', rating: 1910 }];
+  const LEVELS = [{ id: 'easy', name: 'Easy', rating: 1200 }, { id: 'medium', name: 'Medium', rating: 1360 }, { id: 'hard', name: 'Hard', rating: 1750 }, { id: 'expert', name: 'Expert', rating: 1915 }];
   const RANK = { easy: 0, medium: 1, hard: 2, expert: 3 };
 
   const won = c => !!(c.last && c.last.won);

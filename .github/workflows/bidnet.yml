@@ -1,6 +1,6 @@
 # Phase 5 of docs/expert-computer-plan.md: training data for the learned bid model (tools/bidnet-data.js).
-# Push a branch named bidnet-run/<name>; 9 jobs label 100,000 random hands each (seeds 6,000,000+; the first run used 60,000 at 2,000,000+) and one job
-# labels 20,000 held-out hands (seeds 7,000,000+; first run 4,000,000+), 4 Node processes a job. The net is trained off Actions
+# Push a branch named bidnet-run/<name>; 9 jobs label 60,000 random hands each (seeds 2,000,000+) and one job
+# labels 20,000 held-out hands (seeds 4,000,000+), 4 Node processes a job. The net is trained off Actions
 # (tools/bidnet-train.py). Free on this public repo; keep runs to what the phase needs.
 name: bidnet
 
@@ -29,9 +29,9 @@ jobs:
         run: |
           mkdir -p out
           if [ "${{ matrix.part }}" = "9" ]; then
-            node tools/bidnet-data.js 20000 7000000 out/held.jsonl --procs "$(nproc)"
+            node tools/bidnet-data.js 20000 4000000 out/held.jsonl --procs "$(nproc)"
           else
-            node tools/bidnet-data.js 100000 $((6000000 + ${{ matrix.part }} * 100000)) out/train-${{ matrix.part }}.jsonl --procs "$(nproc)"
+            node tools/bidnet-data.js 60000 $((2000000 + ${{ matrix.part }} * 100000)) out/train-${{ matrix.part }}.jsonl --procs "$(nproc)"
           fi
           wc -l out/*.jsonl
       - uses: actions/upload-artifact@v4
