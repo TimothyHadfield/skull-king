@@ -259,6 +259,47 @@ Labels: Expert's own bid study (200 deals a hand, every bid; `tools/bidnet-data.
 
 Needed < 0.5 points: no version is close, a bigger net does not help, and the derived inputs add nothing (raw kept in the code). More data helped only slowly (40k → 540k hands: 1.6 → 1.36). So phase 5 ships nothing: the code stays, off (`cfg.bidNet` unset, no weights embedded), and the planned 900,000-hand second labelling run was not spent. The bid study itself stays Expert's bid (deal wait 150–350 ms, well inside the 3 s gate), so the net would only have bought speed, not strength (reasoned).
 
+## Phase 6: Expert Iteration on the table model (planned 2026-12-20, branch `expert-phase6`)
+**Lead's brief:** apply the Catan recipe (league games, a learner trained on what the search chose, the search using the learner) under the phone speed limit.
+
+**Research (what Catan and others did):**
+- Catan phase 3 trained a value net on 0.7 × winner + 0.3 × the search's value. It gained +1.2 to +2.3 points of win share a round over 4 to 10 rounds.
+- Anthony et al. 2017 (Expert Iteration) and AlphaZero train the apprentice on the search's move choice. The apprentice then guides the search.
+- In Skull King every phase so far that won did so by **modelling the table better**:
+  - phase 1: the opponent bid model plus a rollout policy fitted to Hard;
+  - v1.1: the bid model refitted to Expert's own bids.
+- The two misses were phase 3 (better world weights) and phase 5 (a bid net that would only have saved time).
+- Expert's rollout players are still the 8-knob policy fitted to **frozen Hard's** plays. Expert v2.1 plays very differently (46% vs 3 Hard), so at an Expert table, and against strong humans, its rollouts model the others as Hard.
+
+**Levers weighed:**
+
+| Lever | Phone cost | Expected gain | Verdict |
+|---|---|---|---|
+| Value net from a mid-round state, replacing rollouts | net forward ≈ rollout cost; the round end is already scored exactly by `winChance` | small: the rollout already reaches the exact round end | not first |
+| **Learned rollout policy by ExIt**: a linear softmax policy over ~13 per-card features, split by context (need/must/can-win/no-need × lead/follow), trained on Expert's searched plays from league games | same as today's `choose` (features are the numbers it already computes) | the lever that paid twice before | **first** |
+| Refit the opponent bid model and win table on the newest Expert (from the same league games) | none | small, cheap | each round, screened separately |
+
+**Loop, round i:**
+1. **League games on Actions** (`net-run/*` → `.github/workflows/net.yml` → `tools/exit-data.js`). Each seat plays the latest Expert with chance 0.75 and frozen Hard otherwise, at least one Expert a game. Tables: 2p 15%, 3p 15%, 4p 40%, 5p 15%, 6p 15%.
+2. **What is recorded:**
+   - at every Expert play with 2 or more distinct options: the position and the searched choice;
+   - every Expert bid: the hand and the bid.
+3. **Fit:** `tools/exit-fit.js`, softmax regression, 25% held out. Report the held-out agreement with the search for the fitted policy and for today's.
+4. **Screen:** the candidate vs 3 previous best, 4p, 2,000 games on tuning seeds 540,001+. A candidate goes to the gates only if its point estimate is above 25%.
+
+**Gates (as phase 4's; fresh gate seeds 40,001+, counts fixed beforehand):**
+
+| Gate | Games | Needed |
+|---|---|---|
+| Head-to-head: vs 3 previous version, 4p | 4,000 | lower > 25% |
+| Strength vs 3 hard1, 4p / 2p / 6p | 4,000 / 2,000 / 2,000 | lower above fair share |
+| Real table: hard1 vs 3 / 5 new, 4p / 6p; 2p is the mirror | 2,000 / 1,000 | upper < fair share |
+| Exploiters zero / over / spoiler / baiter vs 3 new | 1,000 each | upper < 25% |
+| Speed | WebKit 393 px, Worker pool 2, 81 real positions | worst play ≤ 1.5 s; 8p deal wait ≤ 3 s |
+| Full test line | | passes |
+
+**Stop rule:** phase 6 ends after **3 rounds in a row with no shipped gain**, or **60 job-hours** of Actions in total, whichever comes first.
+
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.
 - Phase 1 gates in total (4p 4,000–8,000, 2p 2,000–4,000, 6p 2,000–4,000, real tables 4p/6p, 4 exploiter tables) ≈ a few hundred CPU-hours at most → several runs of ≤ 10 jobs × 4 processes, spread out.

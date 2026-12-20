@@ -644,6 +644,13 @@
     }
     const need = S.bids[p] - S.won[p], left = S.cards - S.tricksDone;
     let best = 0, bestScore = -Infinity;
+    if (P.length > 8) { best = chooseLin(S, P, no, need, left, maxPw, minPw); CH_id = O_ID[best]; CH_as = O_AS[best]; return; }
+    best = handPick(P, no, need, left, maxPw, minPw);
+    CH_id = O_ID[best]; CH_as = O_AS[best];
+  }
+  // The hand-set rollout choice (Hard's, Expert v1-v2.1) among the O_* options.
+  function handPick(P, no, need, left, maxPw, minPw) {
+    let best = 0, bestScore = -Infinity;
     if (need > 0) {
       const must = need >= left;
       if (must || maxPw >= P[0]) {
@@ -664,7 +671,49 @@
         if (s > bestScore) { bestScore = s; best = o; }
       }
     }
-    CH_id = O_ID[best]; CH_as = O_AS[best];
+    return best;
+  }
+  // ---- learned rollout policy (phase 6, Expert Iteration). A policy array longer than 8 holds, after the 8
+  // hand-set knobs, NFP linear weights for each of 8 contexts (no tricks needed / every trick left needed /
+  // can win now / can't, each when leading or following); the option with the highest score is played.
+  // Features of an option are the numbers the hand-set choice already uses (tools/exit-fit.js fits them).
+  const NFP = 15, POL_F = new Float64Array(40 * NFP);
+  function polFeatures(S, P, no, need, left, maxPw, minPw, out) {
+    const hp = handPick(P, no, need, left, maxPw, minPw);
+    const nf = need > 0 ? Math.min(1, need / Math.max(1, left)) : 0, spread = maxPw - minPw;
+    for (let o = 0; o < no; o++) {
+      const id = O_ID[o], as = O_AS[o], k = CK[id], pw = O_PW[o], pp = O_POW[o], b = o * NFP;
+      out[b] = pw; out[b + 1] = pp; out[b + 2] = pw * pp;
+      out[b + 3] = (k === KE || k === KL || (k === KT && as === 2)) ? 1 : 0;
+      out[b + 4] = (k === KP || (k === KT && as === 1)) ? 1 : 0;
+      out[b + 5] = k === KK ? 1 : 0; out[b + 6] = k === KM ? 1 : 0;
+      out[b + 7] = (k === KN && CSU[id] === 0) ? 1 : 0; out[b + 8] = k === KR ? 1 : 0; out[b + 9] = k === KW ? 1 : 0;
+      out[b + 10] = k === KN ? CRK[id] / 14 : 0;
+      out[b + 11] = pw * nf; out[b + 12] = pp * nf;
+      out[b + 13] = spread > 0.01 ? (pw - minPw) / spread : 0;
+      out[b + 14] = o === hp ? 1 : 0;
+    }
+    return (need <= 0 ? 0 : need >= left ? 1 : maxPw >= P[0] ? 2 : 3) * 2 + (S.tl === 0 ? 0 : 1);
+  }
+  let POL_REC = null;
+  function chooseLin(S, P, no, need, left, maxPw, minPw) {
+    const c = polFeatures(S, P, no, need, left, maxPw, minPw, POL_F), w = 8 + c * NFP;
+    if (POL_REC) { POL_REC.ctx = c; POL_REC.opts = []; for (let o = 0; o < no; o++) POL_REC.opts.push({ id: O_ID[o], as: O_AS[o], f: Array.from(POL_F.subarray(o * NFP, o * NFP + NFP)) }); }
+    let best = 0, bs = -Infinity;
+    for (let o = 0; o < no; o++) {
+      let s = 0; const b = o * NFP;
+      for (let j = 0; j < NFP; j++) s += P[w + j] * POL_F[b + j];
+      if (s > bs) { bs = s; best = o; }
+    }
+    return best;
+  }
+  // Training data (tools/exit-fit.js): seat p's options in Sim S under the hand-set knobs of P, with
+  // each option's features and the context; null when there is only one option.
+  function policyFeatures(S, p, P) {
+    const Q = Array.from(P).slice(0, 8).concat(new Array(8 * NFP).fill(0));
+    POL_REC = { ctx: -1, opts: null };
+    try { choose(S, p, Q); } finally { const r = POL_REC; POL_REC = null; policyFeatures.last = r; }
+    return policyFeatures.last.opts ? policyFeatures.last : null;
   }
   function rollOutF(S, P) {
     while (S.tricksDone < S.cards) {
@@ -1617,7 +1666,7 @@
     expectedTricksCounts, mediumBid, determinize, evaluatePlays, bidStudy, bidStudyClassic, searchBid, beforeCount,
     Sim, simLoad, simAdd, simCopy, simScoreF, rollOutF, choose, resolveF, noneOfF, expLead, PARAMS, HARD, INFER,
     CONFIG, makeConfig, configHash, multOf, tagOf, cfgOf, oppBidOf, worldWeight, worldSampler, handFeatures, cardsBucket, NF,
-    futureOf, futureSizes, winCtx, winChance, setWinPmf, winPmf: () => WIN_PMF, seatMap, replayRound, inferObs, inferWeight, bidNetFeatures, bidNetEval, bidNetForward, bidNetLoad, setBidNet,
+    futureOf, futureSizes, winCtx, winChance, setWinPmf, winPmf: () => WIN_PMF, seatMap, replayRound, inferObs, inferWeight, bidNetFeatures, bidNetEval, bidNetForward, bidNetLoad, setBidNet, policyFeatures, NFP,
     lastResult: () => ({ w: R_w, wi: R_wi, how: R_how, bonus: R_bonus, next: R_next }), lastChoice: () => ({ id: CH_id, as: CH_as }),
     decideBid, decideCannon, decidePlay, decideAbility, act, cardOdds, unbeatenChance,
   };
