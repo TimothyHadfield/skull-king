@@ -695,6 +695,13 @@
     }
     return (need <= 0 ? 0 : need >= left ? 1 : maxPw >= P[0] ? 2 : 3) * 2 + (S.tl === 0 ? 0 : 1);
   }
+  // The 8 x NFP weights from the learned contexts given ({ctx: [NFP weights]}); every other context plays
+  // the hand-set choice (weight 1 on feature 14).
+  function polWeights(by) {
+    const w = [];
+    for (let c = 0; c < 8; c++) for (let j = 0; j < NFP; j++) w.push(by[c] ? by[c][j] : j === 14 ? 1 : 0);
+    return w;
+  }
   let POL_REC = null;
   function chooseLin(S, P, no, need, left, maxPw, minPw) {
     const c = polFeatures(S, P, no, need, left, maxPw, minPw, POL_F), w = 8 + c * NFP;
@@ -999,8 +1006,11 @@
     // game + 0.1 x its round points (tools/configs/p2-win-mix.json; docs/strength/milestones/expert-v2.0.json).
     // v2.1 (phase 4) = v2.0 + last-tricks search with 4 or fewer cards in hand, 200 shared worlds
     // (tools/configs/p4-endgame.json).
+    // v2.2 (phase 6, Expert Iteration round 2) = v2.1 + a learned rollout choice when a player who needs no more
+    // tricks leads (context 0 of chooseLin; fitted by tools/exit-fit.js to 306k plays v2.1's search chose in
+    // league games); every other context keeps the hand-set choice (tools/configs/p6-r2b-ctx0.json).
     expert: {
-      tag: 'expert@v2.1', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1],
+      tag: 'expert@v2.2', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1].concat(polWeights({ 0: [1.2213, -0.0679, -3.3456, -0.238, -0.5459, 0.7437, 0.3246, 1.4603, 0, 0, -0.3613, 0, 0, -0.3503, -0.2412] })),
       infer: Object.assign({}, INFER, { sigma: 0.9, floor: 0.02, tries: 5, lin: OPP_LIN_V2 }),
       work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: { cards: 4, worlds: 200 },
     },
