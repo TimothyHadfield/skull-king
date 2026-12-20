@@ -85,6 +85,18 @@ if (require.main === module) {
   const argv = process.argv.slice(2);
   const opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
   const pos = argv.filter((x, i) => !x.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--')));
+  if (opt('--bids')) { // the latest Expert's real bids, as rows for tools/fit-oppbid.js --fit
+    const SK = require('../js/engine.js'), dc = AI.countsOf(SK.deckIds({}));
+    const out = [];
+    for (const f of files(pos)) for (const l of fs.readFileSync(f, 'utf8').split('\n')) {
+      if (!l.startsWith('{"t":"b"')) continue;
+      const r = JSON.parse(l);
+      out.push(JSON.stringify({ n: r.n, c: r.c, hand: r.hand, bid: r.bid, med: AI.mediumBid(r.hand, r.n - 1, r.c, dc) }));
+    }
+    fs.writeFileSync(opt('--bids'), out.join('\n') + '\n');
+    console.log(out.length + ' bids');
+    return;
+  }
   const rows = load(pos);
   const train = rows.filter(r => !r.hold), hold = rows.filter(r => r.hold);
   const W = fit(train, +(opt('--epochs') || 30), +(opt('--lr') || 0.01), +(opt('--l2') || 1e-4));
