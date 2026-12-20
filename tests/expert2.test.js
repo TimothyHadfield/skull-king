@@ -114,5 +114,33 @@ test('bid net: features layout and int16 weights decode (phase 5)', () => {
   assert.deepStrictEqual(Array.from(net.layers[0].W), [0.5, -1, 16383.5]);
 });
 
+test('learned rollout policy (phase 6): "play the hand-set choice" weights play exactly as the hand-set knobs', () => {
+  const P0 = Array.from(AI.CONFIG.expert.policy).slice(0, 8);
+  const W = new Array(8 * AI.NFP).fill(0);
+  for (let c = 0; c < 8; c++) W[c * AI.NFP + 14] = 1;
+  const PL = P0.concat(W);
+  const r = mulberry(4242);
+  let checked = 0, multi = 0;
+  for (let g = 0; g < 60; g++) {
+    const n = 2 + (g % 5);
+    let st = SK.newGame({ players: Array.from({ length: n }, (x, i) => ({ name: 'P' + i, kind: 'cpu', level: 'medium' })), seed: 900 + g });
+    while (st.phase !== 'over' && st.round <= 6) {
+      if (st.phase === 'roundEnd') { st = SK.apply(st, { type: 'next' }); continue; }
+      const p = SK.whoActs(st)[0];
+      if (st.phase === 'play') {
+        const S = new AI.Sim(); AI.simLoad(S, st, st.hands);
+        AI.choose(S, p, P0); const a = AI.lastChoice();
+        AI.choose(S, p, PL); const b = AI.lastChoice();
+        assert.deepStrictEqual(b, a, 'game ' + g + ' round ' + st.round);
+        const f = AI.policyFeatures(S, p, P0);
+        if (f) { multi++; assert.ok(f.ctx >= 0 && f.ctx < 8); assert.strictEqual(f.opts[0].f.length, AI.NFP); assert.strictEqual(f.opts.filter(o => o.f[14] === 1).length, 1); }
+        checked++;
+      }
+      st = SK.apply(st, AI.act(SK.view(st, p), p, 'medium', r));
+    }
+  }
+  assert.ok(checked > 500 && multi > 200, checked + ' / ' + multi);
+});
+
 console.log(`expert2: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
