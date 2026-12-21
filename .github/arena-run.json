@@ -1,0 +1,1 @@
+{ "runs": [ { "a": "new:expert:tools/configs/p6-r7b-endgame5.json", "b": "new:expert:docs/strength/milestones/expert-v2.3.json", "players": 4, "games": 4000, "seed": 90001, "variant": "base", "jobs": 6 } ] }
