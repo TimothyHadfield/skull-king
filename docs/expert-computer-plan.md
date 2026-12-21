@@ -449,6 +449,16 @@ Screens vs 3 v2.2 (4p, 2,000 games, seeds 550,001+; run 50724656541; `docs/stren
 
 **All gates pass: shipped as Skull King Expert v2.4.** Profile rating: 1750 + 400·log10(0.494/0.506 × 3) ≈ 1937, rounded to **1940**. Rounds in a row without a gain: 0. Compute: about 50 job-hours of 60.
 
+**Phase 6 ends here (budget rule).**
+- A shipped round costs about 12 job-hours: screen ≈ 2.3, head-to-head ≈ 1.9, the rest of the gates ≈ 7. Only about 10 of the 60 are left, so no further round can be gated within the limit.
+- **Shipped:** v2.2 (learned lead rollouts), v2.3 (rollout weights fitted to lost value), v2.4 (last-tricks search from 5 cards).
+- **Net change, as measured against 3 frozen Hard at 4p:** 46.3% → 49.4%. Hard alone at a table of 3 Experts: 14.3% → 9.3%.
+- **Open leads if a phase 7 is authorised:**
+  - 1.5× budget (screened 25.9% vs v2.3);
+  - last-tricks search from 6 cards (speed unmeasured);
+  - learned bids, through the same regret target on the bid study's values.
+- The 19-feature policy code stays, off.
+
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.
 - Phase 1 gates in total (4p 4,000–8,000, 2p 2,000–4,000, 6p 2,000–4,000, real tables 4p/6p, 4 exploiter tables) ≈ a few hundred CPU-hours at most → several runs of ≤ 10 jobs × 4 processes, spread out.
