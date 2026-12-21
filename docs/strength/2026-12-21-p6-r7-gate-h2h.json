@@ -1,0 +1,48 @@
+{
+ "kind": "skull-king-arena",
+ "version": 2,
+ "commit": "7c0957b",
+ "date": "2026-12-21T14:51:45.927Z",
+ "host": "AMD EPYC 7763 64-Core Processor",
+ "runs": [
+  {
+   "a": "new:expert:tools/configs/p6-r7b-endgame5.json",
+   "b": "new:expert:docs/strength/milestones/expert-v2.3.json",
+   "tagA": "expert@v2.4/b1/s0/neutral",
+   "tagB": "expert@v2.3/b1/s0/neutral",
+   "cfgA": "4077bb55",
+   "cfgB": "efe3885c",
+   "players": 4,
+   "variant": "base",
+   "games": 4000,
+   "seedFrom": 90001,
+   "seedTo": 94000,
+   "winShare": 0.2642,
+   "winShareCi": 0.0137,
+   "lo": 0.2506,
+   "hi": 0.2779,
+   "fairShare": 0.25,
+   "verdict": "A above fair share",
+   "bySeatA": [
+    0.268,
+    0.264,
+    0.258,
+    0.267
+   ],
+   "scoreA": 180,
+   "scoreOthers": 174,
+   "gap": 6.1,
+   "gapCi": 4.9,
+   "bidHitA": 0.6127,
+   "bidHitACi": 0.0045,
+   "bidHitOthers": 0.604,
+   "msPerMoveA": 27.4,
+   "maxMsA": 473,
+   "maxMsOthers": 463,
+   "dealWaitOthersMax": 687,
+   "dealWaitAMax": 338,
+   "secondsPerGameCpu": 6.67,
+   "text": "new:expert:tools/configs/p6-r7b-endgame5.json in one seat vs 3x new:expert:docs/strength/milestones/expert-v2.3.json, 4 players, base, 4000 games: win share 26.4% ± 1.4 [25.1–27.8] (fair 25.0%), score 180 vs 174, gap 6.1 ± 4.9, bids hit 61.3% ± 0.4 vs 60.4%"
+  }
+ ]
+}
