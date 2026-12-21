@@ -1,6 +1,20 @@
 # Skull King: progress
 
 ## START HERE
+2026-12-20: **Expert v2.2** (branch `expert-phase6`): v2.1 plus a learned rollout choice when a player who needs no more tricks leads. This is phase 6, Expert Iteration on the table model.
+- **Results:** every gate passes.
+  - 26.4% vs 3 v2.1 over 8,000 games.
+  - 48.4% vs 3 frozen Hard (4p).
+  - Hard vs 3 v2.2: 13.6%.
+  - WebKit worst play 968–1,286 ms under heavy laptop load (limit 1.5 s).
+- **New code:**
+  - `chooseLin`/`polFeatures`/`policyFeatures`/`polWeights` in `js/ai.js`. A policy array longer than 8 holds 8 contexts × 15 weights.
+  - `cfg.value.pmf`: a config's own win table.
+  - `tools/exit-data.js` (league games) and `tools/exit-fit.js` (softmax fit; `--bids`).
+  - `.github/workflows/net.yml` (push `net-run/*` with `.github/net-run.json`).
+- **Learned:** learning the policy in every context lost (22.4%). Only context 0 paid. Details: `docs/expert-computer-plan.md` "Phase 6".
+- **Asset versions:** ai.js ?v=25, app.js ?v=27, skprofile ?v=18 (Expert rating 1930), data-version 28.
+- **Milestone:** `docs/strength/milestones/expert-v2.2.json`.
 2026-12-16 (later): **Expert v2.1** (branch `expert-phase2`, not merged yet) = v2.0 + last-tricks search (`endgame` in `js/ai.js`: with ≤ 4 cards in hand, its later moves searched over 200 shared worlds). All gates pass: 46.3% vs 3 frozen Hard (4p), 26.6% vs 3 v2.0, Hard vs 3 v2.1 14.3%; WebKit worst play up to 952 ms (limit 1.5 s). Phase 5 (learned bid model: `bidNetFeatures`/`bidNetEval`, `tools/bidnet-data.js`, `tools/bidnet-train.py`, `.github/workflows/bidnet.yml`) dropped: its bid loses 1.37 points a round vs a long study (bar 0.5); code stays, off (`cfg.bidNet` unset, no weights). All planned phases are done; results in `docs/expert-computer-plan.md`. Milestone `docs/strength/milestones/expert-v2.1.json`. Assets ai.js ?v=24, app.js ?v=26, skprofile ?v=17, data-version 27. Arena workflow now runs at most 6 jobs at once.
 2026-12-16: **Expert v2.0**: v1.1 + win-chance scoring (each simulated round scored by the chance to win the game, from a round-score table fitted on Expert self-play, `WIN_PMF` in `js/ai.js`, `tools/win-fit.js`). All gates pass: 45.2% vs 3 frozen Hard (4p, 4,000 games), 29.0% vs 3 Expert v1.1, Hard vs 3 v2.0 14.5%. Phase 3 (learned inference, `infer.mode`) built but dropped (no gain in 2 tries); the code stays, off. Arena: `--hist` (round totals), milestone files load as whole configs (`docs/strength/milestones/expert-v1.1.json`, `expert-v2.0.json`); new test `tests/expert2.test.js`.
 2026-12-15: Expert v1.0/v1.1 shipped (phases 0–1), see `docs/expert-computer-plan.md` and `docs/ai-strength.md` §4b.
