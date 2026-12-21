@@ -343,6 +343,60 @@ The learned policy is a better imitator but a worse rollout player in most conte
 
 **Compute so far:** about 15 job-hours of the 60 allowed. Rounds without a gain so far: 1 (round 1).
 
+**Round 3 (v2.2 as latest; league run 50721020333, 3,000 games, seeds 7,100,000+):**
+- **Context 0 is converged.** A refit there matches the search 54.0% of the time, against 53.8% for v2.2's own rule, so it was not screened.
+- **Win table from 6,000 league games: no change.** Held-out Brier is 0.1508 for both the refit and the shipped table, so it was not screened.
+
+Screens vs 3 v2.2 (4p, 2,000 games, seeds 550,001+; run 50724656541; `docs/strength/2026-12-21-p6-screen3.json`):
+
+| Candidate | Win share | Gap |
+|---|---|---|
+| 3a: also learned when following with every trick needed | 23.8% (21.9–25.7) | −4.4 |
+| 3b: also learned when following with none needed | 22.7% (20.9–24.5) | −14.5 |
+
+**No gain.** Rounds in a row without a gain: 1.
+
+**Round 4 (planned): a value-aware target instead of imitation.**
+- The league data now records every option's searched value (100 × win chance + 0.1 × points).
+- `tools/exit-fit.js --regret` minimises the expected searched value lost under the softmax, so near-ties cost nothing and big mistakes cost a lot. This is the Monte Carlo "simulation balancing" idea, and it is close to Catan's search-value target.
+
+**Round 4 (league run 50756317901, 3,000 games, seeds 7,200,000+, values recorded):**
+- **Held-out lost value per decision** (win-chance points, as the search judged it):
+
+| Policy | Lost value |
+|---|---|
+| hand-set choice | 1.76 |
+| v2.2 | 1.73 |
+| regret fit | 1.57 |
+
+- **The regret fit gained most in three contexts:**
+  - can't win the trick while leading (6): 3.08 → 2.90;
+  - can't win it while following (7): 1.98 → 1.90;
+  - can win it while leading (4): 3.07 → 2.88.
+
+**Screens** (vs 3 v2.2, 4p, 2,000 games, seeds 560,001+; `docs/strength/2026-12-21-p6-screen4.json`):
+
+| Candidate | Win share | Gap |
+|---|---|---|
+| **4a**: v2.2 + regret weights in contexts 4, 6, 7 | **27.8% (25.8–29.7)** | +14.0 |
+| 4b: regret weights in every context | 26.1% (24.1–28.0) | +1.0 |
+
+**Gates for 4a = Expert v2.3** (`expert@v2.3`, hash efe3885c, `docs/strength/milestones/expert-v2.3.json`):
+
+| Gate | Games | Result | Needed | Verdict |
+|---|---|---|---|---|
+| Head-to-head: v2.3 vs 3 v2.2, 4p (seeds 60,001+; run 50764821455) | 4,000 | **27.1% (25.7–28.5)**, gap +9.1 | lower > 25% | pass |
+| Strength 4p / 6p / 2p vs hard1 (seeds 70,001+; run 50773414937) | 4,000 / 2,000 / 2,000 | **48.6% (47.0–50.1)** / **37.8% (35.6–39.9)** / **68.6% (66.6–70.6)** | above fair share | pass |
+| Real table 2p (mirror of 2p) | 2,000 | hard1 31.4% | upper < 50% | pass |
+| Real table 4p / 6p: hard1 vs 3 / 5 v2.3 (run 50784501907) | 2,000 / 1,000 | **12.1% (10.7–13.5)** / **8.5% (6.8–10.2)** | upper < fair share | pass |
+| Exploiters vs 3 v2.3: zero / over / spoiler / baiter | 1,000 each | 0.8% / 0.8% / 4.0% / 9.3% (worst upper 11.1) | upper < 25% | pass |
+| Speed (WebKit 393 px, Worker pool 2, 81 positions, 3 runs) | | worst play 355 / 674 / 802 ms, worst 8p deal wait 383–494 ms | ≤ 1.5 s / ≤ 3.0 s | pass |
+| Full test line + expert2 + hard-frozen | | all pass | | pass |
+
+**All gates pass: shipped as Skull King Expert v2.3.** Profile rating: 1750 + 400·log10(0.486/0.514 × 3) ≈ 1931, rounded to **1930** (unchanged). Reports: `docs/strength/2026-12-21-p6-*.json`.
+
+**Compute:** about 31 job-hours of 60. Rounds in a row without a gain: 0 (round 4 shipped).
+
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.
 - Phase 1 gates in total (4p 4,000–8,000, 2p 2,000–4,000, 6p 2,000–4,000, real tables 4p/6p, 4 exploiter tables) ≈ a few hundred CPU-hours at most → several runs of ≤ 10 jobs × 4 processes, spread out.

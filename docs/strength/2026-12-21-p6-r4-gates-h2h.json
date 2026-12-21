@@ -1,0 +1,48 @@
+{
+ "kind": "skull-king-arena",
+ "version": 2,
+ "commit": "b4ff6cd",
+ "date": "2026-12-21T09:21:22.473Z",
+ "host": "AMD EPYC 7763 64-Core Processor",
+ "runs": [
+  {
+   "a": "new:expert:tools/configs/p6-r4a-regret467.json",
+   "b": "new:expert:docs/strength/milestones/expert-v2.2.json",
+   "tagA": "expert@v2.3/b1/s0/neutral",
+   "tagB": "expert@v2.2/b1/s0/neutral",
+   "cfgA": "efe3885c",
+   "cfgB": "15883a76",
+   "players": 4,
+   "variant": "base",
+   "games": 4000,
+   "seedFrom": 60001,
+   "seedTo": 64000,
+   "winShare": 0.271,
+   "winShareCi": 0.0138,
+   "lo": 0.2572,
+   "hi": 0.2848,
+   "fairShare": 0.25,
+   "verdict": "A above fair share",
+   "bySeatA": [
+    0.278,
+    0.264,
+    0.252,
+    0.29
+   ],
+   "scoreA": 177,
+   "scoreOthers": 168,
+   "gap": 9.1,
+   "gapCi": 4.7,
+   "bidHitA": 0.6105,
+   "bidHitACi": 0.0044,
+   "bidHitOthers": 0.5995,
+   "msPerMoveA": 26.1,
+   "maxMsA": 401,
+   "maxMsOthers": 412,
+   "dealWaitOthersMax": 592,
+   "dealWaitAMax": 256,
+   "secondsPerGameCpu": 6.76,
+   "text": "new:expert:tools/configs/p6-r4a-regret467.json in one seat vs 3x new:expert:docs/strength/milestones/expert-v2.2.json, 4 players, base, 4000 games: win share 27.1% ± 1.4 [25.7–28.5] (fair 25.0%), score 177 vs 168, gap 9.1 ± 4.7, bids hit 61.0% ± 0.4 vs 59.9%"
+  }
+ ]
+}

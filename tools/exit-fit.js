@@ -10,6 +10,9 @@ const path = require('path');
 const AI = require('../js/ai.js');
 
 const NFP = AI.NFP, NCTX = 8;
+// --regret: instead of imitating the searched card, minimise the expected loss of searched value (win-chance
+// points) under the softmax, so near-ties cost nothing and big mistakes cost a lot. Needs rows with v.
+let REGRET = false;
 function files(list) {
   const out = [];
   for (const f of list) { if (fs.statSync(f).isDirectory()) { for (const x of fs.readdirSync(f)) if (x.endsWith('.jsonl')) out.push(path.join(f, x)); } else out.push(f); }
@@ -22,6 +25,7 @@ function load(list) {
     if (!l.startsWith('{"t":"p"')) continue;
     const r = JSON.parse(l); r.hold = (k++ % 4) === 3;
     r.F = Float64Array.from([].concat(...r.f)); r.k = r.f.length; delete r.f;
+    if (r.v) { const mx = Math.max(...r.v); r.reg = r.v.map(x => mx - x); }
     rows.push(r);
   }
   return rows;
@@ -31,15 +35,18 @@ function scores(W, r, out) {
   for (let o = 0; o < r.k; o++) { let s = 0; for (let j = 0; j < NFP; j++) s += W[w + j] * r.F[o * NFP + j]; out[o] = s; }
 }
 function agree(W, rows) {
-  const s = new Float64Array(64); let a = 0, h = 0;
+  const s = new Float64Array(64); let a = 0, h = 0, ra = 0, rh = 0, nr = 0;
   for (const r of rows) {
     scores(W, r, s);
     let b = 0; for (let o = 1; o < r.k; o++) if (s[o] > s[b]) b = o;
     if (r.y.indexOf(b) >= 0) a++;
     let hp = 0; for (let o = 0; o < r.k; o++) if (r.F[o * NFP + 14] === 1) hp = o;
     if (r.y.indexOf(hp) >= 0) h++;
+    if (r.reg) { ra += r.reg[b]; rh += r.reg[hp]; nr++; }
   }
-  return { learned: +(a / rows.length).toFixed(4), handSet: +(h / rows.length).toFixed(4), positions: rows.length };
+  const out = { learned: +(a / rows.length).toFixed(4), handSet: +(h / rows.length).toFixed(4), positions: rows.length };
+  if (nr) { out.regretLearned = +(ra / nr).toFixed(3); out.regretHandSet = +(rh / nr).toFixed(3); }
+  return out;
 }
 function fit(train, epochs, lr, l2) {
   const D = NCTX * NFP, W = new Float64Array(D), m = new Float64Array(D), v = new Float64Array(D), g = new Float64Array(D);
@@ -60,10 +67,12 @@ function fit(train, epochs, lr, l2) {
         let mx = -Infinity; for (let o = 0; o < r.k; o++) if (s[o] > mx) mx = s[o];
         let Z = 0, Zy = 0;
         for (let o = 0; o < r.k; o++) { p[o] = Math.exp(s[o] - mx); Z += p[o]; if (r.y.indexOf(o) >= 0) Zy += p[o]; }
-        loss -= Math.log(Zy / Z);
+        let L = 0;
+        if (REGRET) { for (let o = 0; o < r.k; o++) L += (p[o] / Z) * r.reg[o]; loss += L; } else loss -= Math.log(Zy / Z);
         const w = r.ctx * NFP;
         for (let o = 0; o < r.k; o++) {
-          const q = p[o] / Z - (r.y.indexOf(o) >= 0 ? p[o] / Zy : 0); // d(-log Zy/Z)/ds_o
+          // cross-entropy: d(-log Zy/Z)/ds_o; regret: d(sum p_o reg_o)/ds_o = p_o (reg_o - L)
+          const q = REGRET ? (p[o] / Z) * (r.reg[o] - L) : p[o] / Z - (r.y.indexOf(o) >= 0 ? p[o] / Zy : 0);
           if (q === 0) continue;
           for (let j = 0; j < NFP; j++) g[w + j] += q * r.F[o * NFP + j];
         }
@@ -97,7 +106,9 @@ if (require.main === module) {
     console.log(out.length + ' bids');
     return;
   }
-  const rows = load(pos);
+  REGRET = argv.indexOf('--regret') >= 0;
+  let rows = load(pos);
+  if (REGRET) rows = rows.filter(r => r.reg);
   const train = rows.filter(r => !r.hold), hold = rows.filter(r => r.hold);
   const W = fit(train, +(opt('--epochs') || 30), +(opt('--lr') || 0.01), +(opt('--l2') || 1e-4));
   const byN = {};

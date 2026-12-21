@@ -1,6 +1,15 @@
 # Skull King: progress
 
 ## START HERE
+2026-12-21: **Expert v2.3** (branch `expert-phase6`): v2.2 plus learned rollout choices in contexts 4, 6 and 7, for a player who still needs tricks. They were fitted with `tools/exit-fit.js --regret`, which minimises the searched value lost, on league data that records every option's searched value.
+- **Gates:** all pass.
+  - 27.1% vs 3 v2.2.
+  - 48.6% vs 3 Hard (4p), 37.8% at 6p.
+  - Hard vs 3 v2.3: 12.1%.
+- **Speed:** WebKit worst play 355–802 ms.
+- **Versions:** ai.js ?v=26, app.js ?v=28, data-version 29.
+- **Milestone:** `docs/strength/milestones/expert-v2.3.json`.
+- **Phase 6:** about 31 of 60 job-hours used.
 2026-12-20: **Expert v2.2** (branch `expert-phase6`): v2.1 plus a learned rollout choice when a player who needs no more tricks leads. This is phase 6, Expert Iteration on the table model.
 - **Results:** every gate passes.
   - 26.4% vs 3 v2.1 over 8,000 games.
