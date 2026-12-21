@@ -1562,6 +1562,7 @@
     const c = cfgOf(level, cfg);
     if (c) {
       const opts = evaluatePlays(st, seat, 40, rand, c);
+      decidePlay.last = opts; // every option's searched value (tools/exit-data.js, phase 6)
       return { id: opts[0].id, as: opts[0].as };
     }
     const sim = seatSim(st, seat);

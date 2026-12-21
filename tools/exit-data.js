@@ -44,7 +44,12 @@ function game(g, seed, latest, older, lines) {
         const want = group(a.card, a.as);
         const y = [];
         rec.opts.forEach((o, i) => { if (group(o.id, o.as) === want) y.push(i); });
-        if (y.length && y.length < rec.opts.length) lines.push(JSON.stringify({ t: 'p', n, ctx: rec.ctx, f: rec.opts.map(o => o.f.map(x => +x.toFixed(4))), y }));
+        // v: each option's searched value (100 x win chance + 0.1 x points), when the search ran
+        const ev = {}, last = AI.decidePlay.last;
+        if (last) for (const o of last) { const g = group(o.id, o.as); if (ev[g] == null) ev[g] = o.ev; }
+        const v = rec.opts.map(o => { const x = ev[group(o.id, o.as)]; return x == null ? null : +x.toFixed(3); });
+        AI.decidePlay.last = null;
+        if (y.length && y.length < rec.opts.length) lines.push(JSON.stringify({ t: 'p', n, ctx: rec.ctx, f: rec.opts.map(o => o.f.map(x => +x.toFixed(4))), y, v: v.every(x => x != null) ? v : undefined }));
       }
     }
     st = SK.apply(st, a);
