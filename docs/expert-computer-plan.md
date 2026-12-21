@@ -343,6 +343,23 @@ The learned policy is a better imitator but a worse rollout player in most conte
 
 **Compute so far:** about 15 job-hours of the 60 allowed. Rounds without a gain so far: 1 (round 1).
 
+**Round 3 (v2.2 as latest; league run 50721020333, 3,000 games, seeds 7,100,000+):**
+- **Context 0 is converged.** A refit there matches the search 54.0% of the time, against 53.8% for v2.2's own rule, so it was not screened.
+- **Win table from 6,000 league games: no change.** Held-out Brier is 0.1508 for both the refit and the shipped table, so it was not screened.
+
+Screens vs 3 v2.2 (4p, 2,000 games, seeds 550,001+; run 50724656541; `docs/strength/2026-12-21-p6-screen3.json`):
+
+| Candidate | Win share | Gap |
+|---|---|---|
+| 3a: also learned when following with every trick needed | 23.8% (21.9–25.7) | −4.4 |
+| 3b: also learned when following with none needed | 22.7% (20.9–24.5) | −14.5 |
+
+**No gain.** Rounds in a row without a gain: 1.
+
+**Round 4 (planned): a value-aware target instead of imitation.**
+- The league data now records every option's searched value (100 × win chance + 0.1 × points).
+- `tools/exit-fit.js --regret` minimises the expected searched value lost under the softmax, so near-ties cost nothing and big mistakes cost a lot. This is the Monte Carlo "simulation balancing" idea, and it is close to Catan's search-value target.
+
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.
 - Phase 1 gates in total (4p 4,000–8,000, 2p 2,000–4,000, 6p 2,000–4,000, real tables 4p/6p, 4 exploiter tables) ≈ a few hundred CPU-hours at most → several runs of ≤ 10 jobs × 4 processes, spread out.
