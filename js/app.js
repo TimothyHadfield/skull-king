@@ -645,8 +645,8 @@
   }
   // Measured with tools/strength.js and tests/arena.js (see progress.md). Fair share with 4 players = 25%.
   const STRENGTH = [
-    ['Expert', '48%', '3 Hard (4000 games)'],
-    ['Hard', '14%', '3 Expert (2000 games)'],
+    ['Expert', '49%', '3 Hard (4000 games)'],
+    ['Hard', '12%', '3 Expert (2000 games)'],
     ['Hard', '78%', '3 Medium (109 games)'],
     ['Hard', '92%', '3 Easy (50 games)'],
     ['Medium', '46%', '3 Easy (1000 games)'],
