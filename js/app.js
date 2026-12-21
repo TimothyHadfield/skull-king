@@ -1539,7 +1539,7 @@
   let XC = null;
   const xAsked = new Set();
   function expertClient() {
-    if (!XC && window.SKExpertClient) XC = window.SKExpertClient.make({ AI, url: 'js/expert-worker.js?v=1&engine=13&ai=26', size: 2 });
+    if (!XC && window.SKExpertClient) XC = window.SKExpertClient.make({ AI, url: 'js/expert-worker.js?v=1&engine=13&ai=27', size: 2 });
     return XC;
   }
   function askExpert(st, p, gen, wait) {
