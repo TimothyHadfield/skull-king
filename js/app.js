@@ -646,7 +646,7 @@
   // Measured with tools/strength.js and tests/arena.js (see progress.md). Fair share with 4 players = 25%.
   const STRENGTH = [
     ['Expert', '49%', '3 Hard (4000 games)'],
-    ['Hard', '12%', '3 Expert (2000 games)'],
+    ['Hard', '9%', '3 Expert (2000 games)'],
     ['Hard', '78%', '3 Medium (109 games)'],
     ['Hard', '92%', '3 Easy (50 games)'],
     ['Medium', '46%', '3 Easy (1000 games)'],
@@ -1539,7 +1539,7 @@
   let XC = null;
   const xAsked = new Set();
   function expertClient() {
-    if (!XC && window.SKExpertClient) XC = window.SKExpertClient.make({ AI, url: 'js/expert-worker.js?v=1&engine=13&ai=26', size: 2 });
+    if (!XC && window.SKExpertClient) XC = window.SKExpertClient.make({ AI, url: 'js/expert-worker.js?v=1&engine=13&ai=27', size: 2 });
     return XC;
   }
   function askExpert(st, p, gen, wait) {

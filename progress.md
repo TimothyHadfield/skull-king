@@ -1,6 +1,17 @@
 # Skull King: progress
 
 ## START HERE
+2026-12-21 (later): **Expert v2.4** (branch `expert-phase6`): v2.3 with the last-tricks search starting at 5 cards in hand (was 4).
+- **Gates:** all pass.
+  - 26.4% vs 3 v2.3.
+  - 49.4% vs 3 Hard (4p).
+  - Hard vs 3 v2.4: 9.3%.
+- **Speed:** WebKit worst play 185–246 ms.
+- **Versions:** ai.js ?v=27, app.js ?v=29, skprofile ?v=19 (rating 1940), data-version 30.
+- **Phase 6 so far:**
+  - Rounds 5 and 6 gave no gain: more learned contexts, and a 19-feature policy, which is supported and off.
+  - About 50 of 60 job-hours used.
+  - The rollout policy is converged. What is left is search depth and budget: a 1.5× budget screened at 25.9%.
 2026-12-21: **Expert v2.3** (branch `expert-phase6`): v2.2 plus learned rollout choices in contexts 4, 6 and 7, for a player who still needs tricks. They were fitted with `tools/exit-fit.js --regret`, which minimises the searched value lost, on league data that records every option's searched value.
 - **Gates:** all pass.
   - 27.1% vs 3 v2.2.

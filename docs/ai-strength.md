@@ -74,6 +74,10 @@ Gate runs on GitHub Actions (`.github/workflows/arena.yml`), merged reports in `
 | Expert v2.3 vs 3 hard1, 4p / vs hard1, 2p / vs 5 hard1, 6p | 4,000 / 2,000 / 2,000 | **48.6% (47.0–50.1)** / 68.6% (66.6–70.6) / 37.8% (35.6–39.9) |
 | hard1 vs 3 Expert v2.3 (4p) / vs 5 (6p) | 2,000 / 1,000 | 12.1% (10.7–13.5) / 8.5% (6.8–10.2) |
 | Exploiters vs 3 Expert v2.3: zero / over / spoiler / baiter | 1,000 each | 0.8% / 0.8% / 4.0% / 9.3% |
+| **Expert v2.4 gates** (v2.3 + last-tricks search from 5 cards; seeds 90,001+ / 100,001+): v2.4 vs 3 v2.3, 4p | 4,000 | **26.4% (25.1–27.8)** (fair 25%) |
+| Expert v2.4 vs 3 hard1, 4p / vs hard1, 2p / vs 5 hard1, 6p | 4,000 / 2,000 / 2,000 | **49.4% (47.9–51.0)** / 71.2% (69.2–73.1) / 38.0% (35.9–40.1) |
+| hard1 vs 3 Expert v2.4 (4p) / vs 5 (6p) | 2,000 / 1,000 | 9.3% (8.0–10.5) / 9.6% (7.8–11.4) |
+| Exploiters vs 3 Expert v2.4: zero / over / spoiler / baiter | 1,000 each | 1.0% / 2.0% / 2.2% / 8.8% |
 | Phase 5 (learned bid model): the net's bid vs a 2,000-deal study, 2,000 fresh hands | | loses 1.37 points a round (needed < 0.5): dropped |
 
 Win-chance scoring (v2.0): every simulated round is scored by 100 × the chance to win the game (each seat's later rounds drawn from Expert self-play histograms of round scores by table size and hand size; exact in the last round) + 0.1 × round points. Calibration on 9,188 held-out self-play games: within 0.9 points per tenth. Details: `docs/expert-computer-plan.md` "Phase 2 results".

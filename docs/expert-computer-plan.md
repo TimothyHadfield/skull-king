@@ -397,6 +397,68 @@ Screens vs 3 v2.2 (4p, 2,000 games, seeds 550,001+; run 50724656541; `docs/stren
 
 **Compute:** about 31 job-hours of 60. Rounds in a row without a gain: 0 (round 4 shipped).
 
+**Round 5** (v2.3 as latest; league run 50797423427, 3,000 games, seeds 7,300,000+):
+- **Contexts 4, 6, 7 are converged.** A refit does not lower the lost value: 2.58 / 2.74 / 1.80 for v2.3, 2.62 / 2.77 / 1.80 refitted.
+- **Where the refit did lower it:**
+
+| Context | v2.3 | Refit |
+|---|---|---|
+| 2 | 1.50 | 0.56 |
+| 3 | 0.85 | 0.48 |
+| 1 | 0.55 | 0.49 |
+| 5 | 3.15 | 3.06 |
+
+- **Screens** (vs 3 v2.3, 4p, 2,000 games, seeds 570,001+; `docs/strength/2026-12-21-p6-screen5.json`):
+
+| Candidate | Win share | Gap |
+|---|---|---|
+| 5a: + contexts 2, 3 (every trick needed) | 26.6% (24.6–28.5) | +1.2 |
+| 5b: + contexts 1, 5 | 23.5% (21.7–25.4) | −7.7 |
+
+- **Head-to-head gate for 5a** (seeds 80,001+, run 50805991097): **24.6% (23.3–26.0)** over 4,000 games. The point estimate is below fair share, so there was no second wave.
+- **No gain.** Rounds in a row without a gain: 1. Compute is about 37 job-hours.
+
+**Round 6 (running): a richer apprentice.**
+- Four more features per option: threat still to play after this seat, need fraction, cards left, and win chance × threat.
+- Policies of length 8 + 8 × 19 use them. v2.3's 15-weight layout plays move for move as before (17,660 positions checked).
+- It is fitted with `--regret` on new league data, and screened against 3 v2.3.
+
+**Round 6 result** (league run 50811387338, 3,000 games, seeds 7,400,000+):
+- The 19-feature fit lowers the lost value no more than the 15-feature fit of round 5: contexts 2 / 3 / 5 at 0.50 / 0.55 / 3.00, against 0.56 / 0.48 / 3.06.
+- It is no better than v2.3 in contexts 4, 6, 7: 2.75 / 2.69 / 1.77, against 2.75 / 2.66 / 1.77.
+- Round 5's equal offline gain failed its gate, so this was **not screened**. **No gain.** Rounds in a row without a gain: 2.
+
+**Round 7: spend the speed room v2.3 left.** Screens vs 3 v2.3, 4p, 2,000 games, seeds 580,001+ (`docs/strength/2026-12-21-p6-screen7.json`):
+
+| Candidate | Win share | Node worst move |
+|---|---|---|
+| 7a: 1.5× work budget | 25.9% (23.9–27.8) | 552 ms |
+| **7b: last-tricks search from 5 cards in hand** (was 4) | **27.2% (25.2–29.1)** | 490 ms |
+
+**Gates for 7b = Expert v2.4** (`expert@v2.4`, hash 4077bb55, `docs/strength/milestones/expert-v2.4.json`):
+
+| Gate | Games | Result | Needed | Verdict |
+|---|---|---|---|---|
+| Head-to-head: v2.4 vs 3 v2.3, 4p (seeds 90,001+; run 50821492479) | 4,000 | **26.4% (25.1–27.8)**, gap +6.1 | lower > 25% | pass |
+| Strength 4p / 6p / 2p vs hard1 (seeds 100,001+; run 50827027543) | 4,000 / 2,000 / 2,000 | **49.4% (47.9–51.0)** / **38.0% (35.9–40.1)** / **71.2% (69.2–73.1)** | above fair share | pass |
+| Real table 2p (mirror of 2p) | 2,000 | hard1 28.8% | upper < 50% | pass |
+| Real table 4p / 6p: hard1 vs 3 / 5 v2.4 (run 50836813933) | 2,000 / 1,000 | **9.3% (8.0–10.5)** / **9.6% (7.8–11.4)** | upper < fair share | pass |
+| Exploiters vs 3 v2.4: zero / over / spoiler / baiter | 1,000 each | 1.0% / 2.0% / 2.2% / 8.8% (worst upper 10.6) | upper < 25% | pass |
+| Speed (WebKit 393 px, Worker pool 2, 81 positions, 3 runs; lighter laptop load than the v2.2 and v2.3 runs) | | worst play 185 / 246 / 194 ms, worst 8p deal wait 181–257 ms | ≤ 1.5 s / ≤ 3.0 s | pass |
+| Full test line + expert2 + hard-frozen | | all pass | | pass |
+
+**All gates pass: shipped as Skull King Expert v2.4.** Profile rating: 1750 + 400·log10(0.494/0.506 × 3) ≈ 1937, rounded to **1940**. Rounds in a row without a gain: 0. Compute: about 50 job-hours of 60.
+
+**Phase 6 ends here (budget rule).**
+- A shipped round costs about 12 job-hours: screen ≈ 2.3, head-to-head ≈ 1.9, the rest of the gates ≈ 7. Only about 10 of the 60 are left, so no further round can be gated within the limit.
+- **Shipped:** v2.2 (learned lead rollouts), v2.3 (rollout weights fitted to lost value), v2.4 (last-tricks search from 5 cards).
+- **Net change, as measured against 3 frozen Hard at 4p:** 46.3% → 49.4%. Hard alone at a table of 3 Experts: 14.3% → 9.3%.
+- **Open leads if a phase 7 is authorised:**
+  - 1.5× budget (screened 25.9% vs v2.3);
+  - last-tricks search from 6 cards (speed unmeasured);
+  - learned bids, through the same regret target on the bid study's values.
+- The 19-feature policy code stays, off.
+
 ## Compute (from phase 0's measured speeds; see Phase 0 results)
 - Expert at 2–4× Hard's budget: 1 Expert + 3 hard1 ≈ 1.3–2× an all-Hard game; the real table (3 Experts + 1 hard1) ≈ 2–3.5×. Actions runners measured in phase 0.
 - Phase 1 gates in total (4p 4,000–8,000, 2p 2,000–4,000, 6p 2,000–4,000, real tables 4p/6p, 4 exploiter tables) ≈ a few hundred CPU-hours at most → several runs of ≤ 10 jobs × 4 processes, spread out.

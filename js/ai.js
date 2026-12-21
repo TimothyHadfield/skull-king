@@ -644,7 +644,7 @@
     }
     const need = S.bids[p] - S.won[p], left = S.cards - S.tricksDone;
     let best = 0, bestScore = -Infinity;
-    if (P.length > 8) { best = chooseLin(S, P, no, need, left, maxPw, minPw); CH_id = O_ID[best]; CH_as = O_AS[best]; return; }
+    if (P.length > 8) { best = chooseLin(S, P, no, need, left, maxPw, minPw, H); CH_id = O_ID[best]; CH_as = O_AS[best]; return; }
     best = handPick(P, no, need, left, maxPw, minPw);
     CH_id = O_ID[best]; CH_as = O_AS[best];
   }
@@ -677,10 +677,13 @@
   // hand-set knobs, NFP linear weights for each of 8 contexts (no tricks needed / every trick left needed /
   // can win now / can't, each when leading or following); the option with the highest score is played.
   // Features of an option are the numbers the hand-set choice already uses (tools/exit-fit.js fits them).
-  const NFP = 15, POL_F = new Float64Array(40 * NFP);
-  function polFeatures(S, P, no, need, left, maxPw, minPw, out) {
+  // Features 0-14 are v2.2-v2.3's (15 weights a context, policy length 128); a policy of length 8 + 8 x 19 also
+  // weighs 15-18 (round 6): threat still to play after this seat, need fraction, cards left, chance x threat.
+  const NFP = 19, POL_F = new Float64Array(40 * NFP);
+  function polStride(P) { return P.length === 8 + 8 * 19 ? 19 : 15; }
+  function polFeatures(S, P, no, need, left, maxPw, minPw, out, H) {
     const hp = handPick(P, no, need, left, maxPw, minPw);
-    const nf = need > 0 ? Math.min(1, need / Math.max(1, left)) : 0, spread = maxPw - minPw;
+    const nf = need > 0 ? Math.min(1, need / Math.max(1, left)) : 0, spread = maxPw - minPw, h = H / 10;
     for (let o = 0; o < no; o++) {
       const id = O_ID[o], as = O_AS[o], k = CK[id], pw = O_PW[o], pp = O_POW[o], b = o * NFP;
       out[b] = pw; out[b + 1] = pp; out[b + 2] = pw * pp;
@@ -692,24 +695,26 @@
       out[b + 11] = pw * nf; out[b + 12] = pp * nf;
       out[b + 13] = spread > 0.01 ? (pw - minPw) / spread : 0;
       out[b + 14] = o === hp ? 1 : 0;
+      out[b + 15] = h; out[b + 16] = nf; out[b + 17] = left / 10; out[b + 18] = pw * h;
     }
     return (need <= 0 ? 0 : need >= left ? 1 : maxPw >= P[0] ? 2 : 3) * 2 + (S.tl === 0 ? 0 : 1);
   }
   // The 8 x NFP weights from the learned contexts given ({ctx: [NFP weights]}); every other context plays
   // the hand-set choice (weight 1 on feature 14).
-  function polWeights(by) {
-    const w = [];
-    for (let c = 0; c < 8; c++) for (let j = 0; j < NFP; j++) w.push(by[c] ? by[c][j] : j === 14 ? 1 : 0);
+  function polWeights(by, stride) {
+    const w = [], n = stride || 15;
+    for (let c = 0; c < 8; c++) for (let j = 0; j < n; j++) w.push(by[c] ? (by[c][j] || 0) : j === 14 ? 1 : 0);
     return w;
   }
   let POL_REC = null;
-  function chooseLin(S, P, no, need, left, maxPw, minPw) {
-    const c = polFeatures(S, P, no, need, left, maxPw, minPw, POL_F), w = 8 + c * NFP;
+  function chooseLin(S, P, no, need, left, maxPw, minPw, H) {
+    const ws = polStride(P);
+    const c = polFeatures(S, P, no, need, left, maxPw, minPw, POL_F, H), w = 8 + c * ws;
     if (POL_REC) { POL_REC.ctx = c; POL_REC.opts = []; for (let o = 0; o < no; o++) POL_REC.opts.push({ id: O_ID[o], as: O_AS[o], f: Array.from(POL_F.subarray(o * NFP, o * NFP + NFP)) }); }
     let best = 0, bs = -Infinity;
     for (let o = 0; o < no; o++) {
       let s = 0; const b = o * NFP;
-      for (let j = 0; j < NFP; j++) s += P[w + j] * POL_F[b + j];
+      for (let j = 0; j < ws; j++) s += P[w + j] * POL_F[b + j];
       if (s > bs) { bs = s; best = o; }
     }
     return best;
@@ -1012,15 +1017,17 @@
     // v2.3 (phase 6 round 4) = v2.2 + learned rollout choices when a player who needs tricks can't win the current
     // one (leading or following) or can win it while leading (contexts 4, 6, 7), fitted to minimise the searched
     // value lost (tools/exit-fit.js --regret) on 3,000 v2.2 league games (tools/configs/p6-r4a-regret467.json).
+    // v2.4 (phase 6 round 7) = v2.3 with the last-tricks search starting at 5 cards in hand instead of 4
+    // (tools/configs/p6-r7b-endgame5.json).
     expert: {
-      tag: 'expert@v2.3', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1].concat(polWeights({
+      tag: 'expert@v2.4', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1].concat(polWeights({
         0: [1.2213, -0.0679, -3.3456, -0.238, -0.5459, 0.7437, 0.3246, 1.4603, 0, 0, -0.3613, 0, 0, -0.3503, -0.2412],
         4: [1.268, 0.9509, 2.024, -4.575, -1.0758, 0.9956, 0.8368, 0.138, 0, 0, 0.8366, 0.6037, 1.2125, 1.2927, 4.9978],
         6: [-1.9505, -0.6911, -3.1919, -3.2611, 0.1656, -0.55, -2.1371, -3.9004, 0, 0, 4.0453, -1.4121, -2.3594, -1.4524, -0.7916],
         7: [-1.0157, -3.8875, -1.3948, -3.5566, -2.3656, -0.8572, -3.0836, -2.5629, 0, 0, 3.1491, -0.431, -5.5442, -0.274, 1.6651],
       })),
       infer: Object.assign({}, INFER, { sigma: 0.9, floor: 0.02, tries: 5, lin: OPP_LIN_V2 }),
-      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: { cards: 4, worlds: 200 },
+      work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: { cards: 5, worlds: 200 },
     },
   };
   // Node only (tuning and arena runs): SK_EXPERT='{"policy":[...],"mult":{"*":4},...}' changes Expert alone.
