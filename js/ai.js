@@ -1009,8 +1009,16 @@
     // v2.2 (phase 6, Expert Iteration round 2) = v2.1 + a learned rollout choice when a player who needs no more
     // tricks leads (context 0 of chooseLin; fitted by tools/exit-fit.js to 306k plays v2.1's search chose in
     // league games); every other context keeps the hand-set choice (tools/configs/p6-r2b-ctx0.json).
+    // v2.3 (phase 6 round 4) = v2.2 + learned rollout choices when a player who needs tricks can't win the current
+    // one (leading or following) or can win it while leading (contexts 4, 6, 7), fitted to minimise the searched
+    // value lost (tools/exit-fit.js --regret) on 3,000 v2.2 league games (tools/configs/p6-r4a-regret467.json).
     expert: {
-      tag: 'expert@v2.2', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1].concat(polWeights({ 0: [1.2213, -0.0679, -3.3456, -0.238, -0.5459, 0.7437, 0.3246, 1.4603, 0, 0, -0.3613, 0, 0, -0.3503, -0.2412] })),
+      tag: 'expert@v2.3', policy: [0.925, 0.2, 0.27, 0.275, 0.5, 0.0094, 0, 1].concat(polWeights({
+        0: [1.2213, -0.0679, -3.3456, -0.238, -0.5459, 0.7437, 0.3246, 1.4603, 0, 0, -0.3613, 0, 0, -0.3503, -0.2412],
+        4: [1.268, 0.9509, 2.024, -4.575, -1.0758, 0.9956, 0.8368, 0.138, 0, 0, 0.8366, 0.6037, 1.2125, 1.2927, 4.9978],
+        6: [-1.9505, -0.6911, -3.1919, -3.2611, 0.1656, -0.55, -2.1371, -3.9004, 0, 0, 4.0453, -1.4121, -2.3594, -1.4524, -0.7916],
+        7: [-1.0157, -3.8875, -1.3948, -3.5566, -2.3656, -0.8572, -3.0836, -2.5629, 0, 0, 3.1491, -0.431, -5.5442, -0.274, 1.6651],
+      })),
       infer: Object.assign({}, INFER, { sigma: 0.9, floor: 0.02, tries: 5, lin: OPP_LIN_V2 }),
       work: Object.assign({}, HARD), mult: { '*': 1 }, oppBid: { lin: OPP_LIN_V2 }, value: { mix: 0.1 }, endgame: { cards: 4, worlds: 200 },
     },
