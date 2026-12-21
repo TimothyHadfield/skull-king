@@ -1,0 +1,60 @@
+# Phase 6 of docs/expert-computer-plan.md (Expert Iteration): league games that record what Expert's search
+# played (tools/exit-data.js). Push a branch named net-run/<name> whose .github/net-run.json holds
+#   { "games": 1200, "seed": 7000000, "jobs": 6, "latest": "", "older": "docs/strength/milestones/expert-v2.0.json" }
+# ("latest" empty = today's Expert in js/ai.js). Each job plays games/jobs games with 4 Node processes. The fit
+# runs off Actions (tools/exit-fit.js). Free on this public repo; at most 6 jobs (the account's 20 are shared).
+name: net
+
+on:
+  push:
+    branches: ['net-run/**']
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          node -e '
+            const fs = require("fs"), c = JSON.parse(fs.readFileSync(".github/net-run.json", "utf8"));
+            const jobs = Math.min(6, Math.max(1, c.jobs | 0)), per = Math.ceil(c.games / jobs), parts = [];
+            for (let j = 0; j < jobs; j++) parts.push({ id: j, games: per, seed: c.seed + j * per, latest: c.latest || "", older: c.older || "docs/strength/milestones/expert-v2.0.json" });
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + JSON.stringify(parts) + "\n");
+            console.log(JSON.stringify(parts));
+          '
+
+  play:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: League games, part ${{ matrix.part.id }}
+        env:
+          LATEST: ${{ matrix.part.latest }}
+          OLDER: ${{ matrix.part.older }}
+        run: |
+          mkdir -p out
+          EXTRA=""
+          if [ -n "$LATEST" ]; then EXTRA="--latest $LATEST"; fi
+          node tools/exit-data.js ${{ matrix.part.games }} ${{ matrix.part.seed }} out/league-${{ matrix.part.id }}.jsonl --procs "$(nproc)" --older "$OLDER" $EXTRA
+          wc -l out/*.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: net-part-${{ matrix.part.id }}
+          path: out/
+          retention-days: 30

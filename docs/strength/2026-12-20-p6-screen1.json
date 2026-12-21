@@ -1,0 +1,48 @@
+{
+ "kind": "skull-king-arena",
+ "version": 2,
+ "commit": "6d9531e",
+ "date": "2026-12-20T08:20:30.596Z",
+ "host": "INTEL(R) XEON(R) PLATINUM 8573C",
+ "runs": [
+  {
+   "a": "new:expert:tools/configs/p6-r1-policy.json",
+   "b": "new:expert:docs/strength/milestones/expert-v2.1.json",
+   "tagA": "expert@v2.2/b1/s0/neutral",
+   "tagB": "expert@v2.1/b1/s0/neutral",
+   "cfgA": "118a9a74",
+   "cfgB": "3b1d1dad",
+   "players": 4,
+   "variant": "base",
+   "games": 2000,
+   "seedFrom": 540001,
+   "seedTo": 542000,
+   "winShare": 0.224,
+   "winShareCi": 0.0183,
+   "lo": 0.2057,
+   "hi": 0.2423,
+   "fairShare": 0.25,
+   "verdict": "A below fair share",
+   "bySeatA": [
+    0.212,
+    0.214,
+    0.258,
+    0.212
+   ],
+   "scoreA": 145,
+   "scoreOthers": 159,
+   "gap": -13.6,
+   "gapCi": 7.2,
+   "bidHitA": 0.5962,
+   "bidHitACi": 0.0063,
+   "bidHitOthers": 0.5927,
+   "msPerMoveA": 26.2,
+   "maxMsA": 394,
+   "maxMsOthers": 346,
+   "dealWaitOthersMax": 307,
+   "dealWaitAMax": 322,
+   "secondsPerGameCpu": 6.03,
+   "text": "new:expert:tools/configs/p6-r1-policy.json in one seat vs 3x new:expert:docs/strength/milestones/expert-v2.1.json, 4 players, base, 2000 games: win share 22.4% ± 1.8 [20.6–24.2] (fair 25.0%), score 145 vs 159, gap -13.6 ± 7.2, bids hit 59.6% ± 0.6 vs 59.3%"
+  }
+ ]
+}
