@@ -101,7 +101,7 @@
     bonus: 'Bonus points count only when the bid is hit.',
     sum: 'Total of all bids against the tricks there are. Above means the table is fighting for tricks; below means some bids will come up short.',
     before: 'How many players play before you on the first trick. 0 means you lead.',
-    online: 'New room gives you a 5-letter code. Friends open this site on their phones, tap Play, type their name and the code. Any open seat can be a computer. The rules for new games in Settings are used.',
+    online: 'New room gives you a 2-digit code. Friends open this site on their phones, tap Play, type their name and the code. Any open seat can be a computer. The rules for new games in Settings are used.',
   };
   function q(key) { return `<button class="q" data-help="${key}" aria-label="Why?">?</button>`; }
   function showPop(btn) {
@@ -1163,7 +1163,7 @@
   const NET_KEY = 'online.skull-king';
   let NET = null, netMod = null;
   async function netOpen() {
-    if (!netMod) netMod = await import(new URL('js/online.js?v=a3d0418b', document.baseURI).href);
+    if (!netMod) netMod = await import(new URL('js/online.js?v=f6b7aa0c', document.baseURI).href);
     if (!NET) {
       NET = netMod.createOnline({ game: window.SKGame.game, gameId: 'skull-king', botDelayMs: 700 });
       NET.on('change', onNetSnap);
@@ -1191,7 +1191,7 @@
     const name = netName(); if (!name) return;
     const code = String(($('[data-net-code]') || {}).value || '').trim().toUpperCase();
     PLAY.netCode = code; // kept in the box if the join fails
-    if (code.length !== 5) { toast('Room codes have 5 letters'); return; }
+    if (!/^([0-9]{2}|[A-Z0-9]{5})$/.test(code)) { toast('Type the room code'); return; } // 10-99, or an old long code
     PLAY.net = { status: 'joining' }; renderPlay();
     try {
       const net = await netOpen();
@@ -1219,7 +1219,7 @@
   // ?netlocal=1: the same online screens driven by online.js's createLocal room
   // (no network). Used for scripted checks of the online code path.
   async function netLocalTest() {
-    netMod = await import(new URL('js/online.js?v=a3d0418b', document.baseURI).href);
+    netMod = await import(new URL('js/online.js?v=f6b7aa0c', document.baseURI).href);
     PLAY.net = { status: 'joining' };
     NET = netMod.createLocal({ game: window.SKGame.game, seats: ['human', 'computer', 'computer', 'computer'], names: ['Tim'],
       options: { schedule: S.schedule, opts: { kraken: S.kraken, whale: S.whale, loot: S.loot }, abilities: S.abilities, scoring: S.scoring, cannonball: S.cannonball }, botDelayMs: 300 });
