@@ -123,10 +123,20 @@
   function toast(msg, undoFn) {
     const t = $('#toast');
     t.innerHTML = `<span>${esc(msg)}</span>` + (undoFn ? '<button data-act="undo-toast">Undo</button>' : '');
-    t.hidden = false;
+    t.hidden = false; t.style.pointerEvents = '';
     toastUndo = undoFn || null;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; toastUndo = null; }, 4000);
+  }
+  // Online: this device's save of the game failed (online.js snap.problem). It stays said, letting taps through,
+  // until a save gets through; online.js tries again every 5 s. Being offline or a lost room are not failed saves.
+  let unsaved = '';
+  function sayUnsaved(snap) {
+    const p = (snap && snap.isHost && snap.problem) || '', msg = /^(No internet connection\.|Lost the connection to the room)/.test(p) ? '' : p;
+    const t = $('#toast'), up = !!unsaved && !t.hidden && t.textContent === unsaved;
+    if (msg && !(up && msg === unsaved)) { toast(msg); clearTimeout(toastTimer); t.style.pointerEvents = 'none'; }
+    if (!msg && up) t.hidden = true;
+    unsaved = msg;
   }
   let toastUndo = null;
 
@@ -1171,6 +1181,11 @@
     }
     return NET;
   }
+  // "Find players" (shared online.js) beside Join; it stays there across re-renders by itself. Only the module loads
+  // here (no connection until the list opens or a room is made). A tap in the list types the code and presses Join.
+  import(new URL('js/online.js?v=f6b7aa0c', document.baseURI).href).then(m => m.findPlayers({
+    online: netOpen, code: '[data-net-code]', join: '[data-act="net-join"]', create: '[data-act="net-create"]', after: '[data-act="net-join"]',
+  })).catch(() => { /* offline: no Find players button */ });
   function netName() {
     const n = String(S.netName || '').trim();
     if (!n) { toast('Type your name first'); const i = $('[data-net-name]'); if (i) i.focus(); return ''; }
@@ -1200,7 +1215,7 @@
     } catch (e) { toast("Couldn't reach the online service"); netReset(); }
   }
   function netReset() {
-    PLAY.net = null; PLAY.state = null; PLAY.netBusy = false; PLAY.gen++;
+    PLAY.net = null; PLAY.state = null; PLAY.netBusy = false; PLAY.gen++; sayUnsaved(null);
     if (tab === 'play') { renderPlay(); renderTop(); }
   }
   async function netLeave() {
@@ -1228,6 +1243,7 @@
   }
   function onNetSnap(snap) {
     if (!PLAY.net) return; // left already
+    sayUnsaved(snap);
     if (snap.status === 'closed' || snap.status === 'left') { toast(snap.status === 'closed' ? 'The room was closed' : 'You left the room'); if (PF()) PF()[snap.status === 'closed' ? 'cancel' : 'abandon']('online'); netReset(); return; }
     // Names must be unique in a room (a name is how a dropped player gets their
     // seat back): the later of two same-named players steps out again.
@@ -1240,6 +1256,7 @@
       }
     }
     PLAY.net = snap; PLAY.netBusy = false;
+    if (snap.status === 'lobby') PLAY.state = null; // a Start that couldn't be saved: the lobby again
     if ((snap.status === 'playing' || snap.status === 'finished') && snap.pub && snap.mine && snap.mySeat >= 0) {
       const prev = PLAY.state;
       const st = window.SKGame.merge(snap.pub, snap.mine, snap.mySeat);
@@ -1694,7 +1711,7 @@
       case 'net-create': netCreate(); return true;
       case 'net-join': netJoin(); return true;
       case 'net-leave': if (sheetOpen) closeSheet(); netLeave(); return true;
-      case 'net-start': if (NET) NET.start(); return true;
+      case 'net-start': if (NET) Promise.resolve(NET.start()).then(r => { if (r && /^The game didn't start: /.test(r.message)) toast(r.message.replace(/^.*?: /, '')); }); return true; // other refusals come as 'error'
       case 'net-seat': {
         const cur = PLAY.net && PLAY.net.seats && PLAY.net.seats[+d.i];
         if (NET && cur && !(cur.kind === d.k || (cur.kind === 'human' && d.k === 'empty'))) NET.setSeat(+d.i, d.k);

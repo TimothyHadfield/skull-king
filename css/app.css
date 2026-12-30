@@ -460,6 +460,7 @@ select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .seat { display: flex; align-items: center; gap: 8px; }
 .seat .nm { flex: 1; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .net-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+@media (max-width: 899px) { .net-box .row { gap: 6px; flex-wrap: wrap; } .net-box .btn { padding: 0 9px; min-width: max-content; } .net-box .net-in.code { width: 72px; flex-basis: 72px; padding: 0 6px; } } /* New room, code, Join, Find players on one line */
 .net-in.code { width: 92px; flex: 0 0 92px; text-align: center; letter-spacing: .12em; text-transform: uppercase; }
 .lobby { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 520px; width: 100%; margin: 0 auto; min-height: 0; flex: 1; }
 .room-code { font-size: 44px; font-weight: 850; letter-spacing: .14em; color: var(--gold); font-variant-numeric: tabular-nums; }
