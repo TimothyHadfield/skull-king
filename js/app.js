@@ -1175,7 +1175,7 @@
   async function netOpen() {
     if (!netMod) netMod = await import(new URL('js/online.js?v=f6b7aa0c', document.baseURI).href);
     if (!NET) {
-      NET = netMod.createOnline({ game: window.SKGame.game, gameId: 'skull-king', botDelayMs: 700 });
+      NET = netMod.createOnline({ game: StandIn.wrap(window.SKGame.game), gameId: 'skull-king', botDelayMs: 700 });
       NET.on('change', onNetSnap);
       NET.on('error', msg => toast(msg));
     }
@@ -1255,6 +1255,7 @@
         netLeave(); return;
       }
     }
+    StandIn.say(StandIn.left(PLAY.net, snap), { toast, el: () => $('#toast'), sheet: () => (sheetOpen ? $('#sheet') : null) });
     PLAY.net = snap; PLAY.netBusy = false;
     if (snap.status === 'lobby') PLAY.state = null; // a Start that couldn't be saved: the lobby again
     if ((snap.status === 'playing' || snap.status === 'finished') && snap.pub && snap.mine && snap.mySeat >= 0) {
@@ -1356,7 +1357,7 @@
       PLAY.netBusy = true;
       const body = Object.assign({}, a); delete body.seat;
       const free = () => { PLAY.netBusy = false; if (tab === 'play') renderPlay(); };
-      Promise.resolve(NET.act(body)).then(r => { if (!r || !r.ok) free(); }, free);
+      Promise.resolve(NET.act(StandIn.act(body, PLAY.net, () => PF().log()))).then(r => { if (!r || !r.ok) free(); }, free);
       // If the host never answers (refused, or its phone slept), taps work again after a while.
       const g = PLAY.gen; setTimeout(() => { if (PLAY.netBusy && PLAY.gen === g) free(); }, 6000);
       return true;
