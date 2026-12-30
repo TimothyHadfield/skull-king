@@ -1,7 +1,7 @@
 # Skull King: progress
 
 ## START HERE
-2026-12-30 (data-version 32): **profile kit 2.4.2** copied in unchanged: Back on a challenge game's leave box means Keep playing (it left the site before). Check: `node tests/back-ui.mjs [shotDir]` (WebKit 393 px + laptop Chrome).
+2026-12-30 (data-version 33): **profile kit 2.4.3** copied in unchanged: Back on a challenge game's leave box means Keep playing (it left the site before), and a sheet that closes just as that box opens no longer takes it away. Check: `node tests/back-ui.mjs [shotDir]` (WebKit 393 px + laptop Chrome).
 
 2026-12-30: **game-pwa 1.5.0** copied in unchanged (no more false "New version"); data-version 31, pwa.js ?v=31, rest as below.
 

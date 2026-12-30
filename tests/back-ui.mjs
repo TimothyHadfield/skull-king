@@ -19,6 +19,12 @@ await check({
       await p.locator('#v-play [data-act="pl-bid"]').first().click(); await p.waitForFunction(() => document.querySelector('#v-play .hand .can') || document.querySelector('[data-act="pl-next"]'), null, { timeout: 20000 }); await p.waitForTimeout(500);
       const at = await state(p), same = (s) => s.on && s.seed === at.seed && s.round === at.round && s.tab === 'play' && !s.box && !s.stats;
       ok(`${kind}: a bid made`, at.on && !at.box, at);
+      if (chal) { // the score pad's own history.back() arrives after the kit's box opened (kit 2.4.3)
+        await p.evaluate(() => document.querySelector('[data-act="pl-pad"]').click()); await p.waitForTimeout(400);
+        await p.evaluate(() => { document.querySelector('#sheet [data-act="close-sheet"]').click(); document.querySelector('#topActions [data-act="pl-quit"]').click(); });
+        await p.waitForTimeout(1500); ok('score pad closed and Leave at once: the leave box stays', await p.locator('.pf-ask').isVisible());
+        await p.click('.pf-dlg [data-a="0"]', { timeout: 2000 }).catch(() => {}); await p.waitForTimeout(700);
+      }
       await leave(); await p.waitForTimeout(400); let s = await state(p); ok(`${kind}: the leave box opens`, s.box, s);
       if (shots) await p.screenshot({ path: `${shots}/leave-${chal ? 'challenge-' : ''}${name}.png` });
       await back(); s = await state(p); ok(`${kind}: Back on the leave box: the game goes on`, (await see('body')).in && same(s), s);
