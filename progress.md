@@ -1,6 +1,8 @@
 # Skull King: progress
 
 ## START HERE
+2026-12-30: **game-pwa 1.5.0** copied in unchanged (no more false "New version"); data-version 31, pwa.js ?v=31, rest as below.
+
 2026-12-21 (later): **Expert v2.4** (branch `expert-phase6`): v2.3 with the last-tricks search starting at 5 cards in hand (was 4).
 - **Gates:** all pass.
   - 26.4% vs 3 v2.3.
