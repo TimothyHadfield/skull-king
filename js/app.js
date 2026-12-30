@@ -1229,6 +1229,8 @@
   function onNetSnap(snap) {
     if (!PLAY.net) return; // left already
     if (snap.status === 'closed' || snap.status === 'left') { toast(snap.status === 'closed' ? 'The room was closed' : 'You left the room'); if (PF()) PF()[snap.status === 'closed' ? 'cancel' : 'abandon']('online'); netReset(); return; }
+    const seats0 = PLAY.net.status === 'playing' && PLAY.net.seats;
+    if (seats0 && snap.status === 'playing') snap.seats.forEach((s, i) => { if (i !== snap.mySeat && s.kind === 'computer' && seats0[i] && seats0[i].kind === 'human') toast('A computer plays for ' + seats0[i].name); });
     // Names must be unique in a room (a name is how a dropped player gets their
     // seat back): the later of two same-named players steps out again.
     if (snap.status === 'lobby' && snap.mySeat > 0 && !snap.isHost) {
