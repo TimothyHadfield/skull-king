@@ -1173,17 +1173,17 @@
   const NET_KEY = 'online.skull-king';
   let NET = null, netMod = null;
   async function netOpen() {
-    if (!netMod) netMod = await import(new URL('js/online.js?v=f6b7aa0c', document.baseURI).href);
+    if (!netMod) netMod = await import(new URL('js/online.js?v=b68202f2', document.baseURI).href);
     if (!NET) {
       NET = netMod.createOnline({ game: StandIn.wrap(window.SKGame.game), gameId: 'skull-king', botDelayMs: 700 });
       NET.on('change', onNetSnap);
-      NET.on('error', msg => toast(msg));
+      NET.on('error', msg => { if (msg !== unsaved) toast(msg); }); // sayUnsaved() is already saying a failed save
     }
     return NET;
   }
   // "Find players" (shared online.js) beside Join; it stays there across re-renders by itself. Only the module loads
   // here (no connection until the list opens or a room is made). A tap in the list types the code and presses Join.
-  import(new URL('js/online.js?v=f6b7aa0c', document.baseURI).href).then(m => m.findPlayers({
+  import(new URL('js/online.js?v=b68202f2', document.baseURI).href).then(m => m.findPlayers({
     online: netOpen, code: '[data-net-code]', join: '[data-act="net-join"]', create: '[data-act="net-create"]', after: '[data-act="net-join"]',
   })).catch(() => { /* offline: no Find players button */ });
   function netName() {
@@ -1234,7 +1234,7 @@
   // ?netlocal=1: the same online screens driven by online.js's createLocal room
   // (no network). Used for scripted checks of the online code path.
   async function netLocalTest() {
-    netMod = await import(new URL('js/online.js?v=f6b7aa0c', document.baseURI).href);
+    netMod = await import(new URL('js/online.js?v=b68202f2', document.baseURI).href);
     PLAY.net = { status: 'joining' };
     NET = netMod.createLocal({ game: window.SKGame.game, seats: ['human', 'computer', 'computer', 'computer'], names: ['Tim'],
       options: { schedule: S.schedule, opts: { kraken: S.kraken, whale: S.whale, loot: S.loot }, abilities: S.abilities, scoring: S.scoring, cannonball: S.cannonball }, botDelayMs: 300 });
