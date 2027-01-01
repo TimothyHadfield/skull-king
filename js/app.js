@@ -1172,8 +1172,9 @@
   // ---- online rooms (js/online.js + js/skgame.js). Firebase loads only when used.
   const NET_KEY = 'online.skull-king';
   let NET = null, netMod = null;
+  let netTry = 0; // the latest create, join, way back or leave: the late answer of an older one changes nothing
   async function netOpen() {
-    if (!netMod) netMod = await import(new URL('js/online.js?v=b68202f2', document.baseURI).href);
+    if (!netMod) netMod = await import(new URL('js/online.js?v=e980ca45', document.baseURI).href);
     if (!NET) {
       NET = netMod.createOnline({ game: StandIn.wrap(window.SKGame.game), gameId: 'skull-king', botDelayMs: 700 });
       NET.on('change', onNetSnap);
@@ -1183,7 +1184,7 @@
   }
   // "Find players" (shared online.js) beside Join; it stays there across re-renders by itself. Only the module loads
   // here (no connection until the list opens or a room is made). A tap in the list types the code and presses Join.
-  import(new URL('js/online.js?v=b68202f2', document.baseURI).href).then(m => m.findPlayers({
+  import(new URL('js/online.js?v=e980ca45', document.baseURI).href).then(m => m.findPlayers({
     online: netOpen, code: '[data-net-code]', join: '[data-act="net-join"]', create: '[data-act="net-create"]', after: '[data-act="net-join"]',
   })).catch(() => { /* offline: no Find players button */ });
   function netName() {
@@ -1193,48 +1194,62 @@
   }
   async function netCreate() {
     const name = netName(); if (!name) return;
+    const my = ++netTry;
     PLAY.net = { status: 'joining' }; renderPlay();
     try {
-      const net = await netOpen();
+      const net = await netOpen(); if (my !== netTry) return;
       const seats = PLAY.setup.map((s, i) => (i === 0 ? 'human' : 'empty'));
       const r = await net.createRoom({ name, seats, options: { opts: { kraken: S.kraken, whale: S.whale, loot: S.loot }, scoring: S.scoring, cannonball: S.cannonball,
         abilities: S.abilities, schedule: S.schedule, ghost: S.ghost, levels: PLAY.setup.map(s => s.level || null) } });
-      if (!r.ok) netReset();
-    } catch (e) { toast("Couldn't reach the online service"); netReset(); }
+      if (!r.ok && my === netTry) netReset();
+    } catch (e) { netFailed(my); }
   }
+  function netFailed(my) { if (my === netTry) { toast("Couldn't reach the online service"); netReset(); } }
   async function netJoin() {
     const name = netName(); if (!name) return;
     const code = String(($('[data-net-code]') || {}).value || '').trim().toUpperCase();
     PLAY.netCode = code; // kept in the box if the join fails
     if (!/^([0-9]{2}|[A-Z0-9]{5})$/.test(code)) { toast('Type the room code'); return; } // 10-99, or an old long code
+    const my = ++netTry;
     PLAY.net = { status: 'joining' }; renderPlay();
+    // the phone's Back while the host is asked = Cancel (profile kit)
+    const back = window.Profile && window.Profile.backStep ? window.Profile.backStep(netLeave) : () => {};
     try {
       const net = await netOpen();
-      const r = await net.joinRoom(code, name);
-      if (!r.ok) netReset();
-    } catch (e) { toast("Couldn't reach the online service"); netReset(); }
+      const r = my === netTry ? await net.joinRoom(code, name) : { ok: false };
+      if (!r.ok && my === netTry) netReset();
+    } catch (e) { netFailed(my); }
+    back();
   }
   function netReset() {
     PLAY.net = null; PLAY.state = null; PLAY.netBusy = false; PLAY.gen++; sayUnsaved(null);
     if (tab === 'play') { renderPlay(); renderTop(); }
   }
   async function netLeave() {
-    const net = NET;
+    const net = NET; netTry++;
     if (PF()) PF().abandon('online');
     netReset();
     if (net) { try { await net.leave(); } catch (e) { /* gone already */ } }
   }
   async function netResume() {
+    let my = 0;
+    const gone = () => { // the room isn't there, or there is no internet: a game started meanwhile stays
+      if (my !== netTry) return;
+      const g = PLAY.state; netReset();
+      if (g) { PLAY.state = g; afterChange(); }
+    };
     try {
       const net = await netOpen();
-      PLAY.net = { status: 'joining' };
-      if (!(await net.resume())) netReset();
-    } catch (e) { netReset(); }
+      if (PLAY.net || PLAY.state) return; // something else was begun while it loaded
+      my = ++netTry; PLAY.net = { status: 'joining' };
+      if (!(await net.resume())) gone();
+      else if (!PLAY.net) net.leave(); // cancelled while it was connecting: don't sit in the room unseen
+    } catch (e) { gone(); }
   }
   // ?netlocal=1: the same online screens driven by online.js's createLocal room
   // (no network). Used for scripted checks of the online code path.
   async function netLocalTest() {
-    netMod = await import(new URL('js/online.js?v=b68202f2', document.baseURI).href);
+    netMod = await import(new URL('js/online.js?v=e980ca45', document.baseURI).href);
     PLAY.net = { status: 'joining' };
     NET = netMod.createLocal({ game: window.SKGame.game, seats: ['human', 'computer', 'computer', 'computer'], names: ['Tim'],
       options: { schedule: S.schedule, opts: { kraken: S.kraken, whale: S.whale, loot: S.loot }, abilities: S.abilities, scoring: S.scoring, cannonball: S.cannonball }, botDelayMs: 300 });
@@ -1906,9 +1921,10 @@
     // a game in progress is saved, but only the Play tab shows it moving: reload only away from it
     return !PLAY.state || PLAY.state.phase === 'over' || tab !== 'play';
   };
-  // Back in an online room after a reload (only loads Firebase if a room was open).
+  // Back in an online room after a reload (only loads Firebase if a room was open). online.js also remembers the room when
+  // a reload had no internet; a game against the computers begun since then goes first, the room waits for the next start.
   if (/[?&]netlocal=1/.test(location.search)) netLocalTest();
-  else try { if (localStorage.getItem(NET_KEY) && window.SKGame) netResume(); } catch (e) { /* storage blocked */ }
+  else try { if (localStorage.getItem(NET_KEY) && window.SKGame && !PLAY.state) netResume(); } catch (e) { /* storage blocked */ }
 
   // for scripted checks
   window.App = { get play() { return PLAY; }, get score() { return SC; }, get adv() { return ADV; }, get tab() { return tab; }, get record() { return RECORD; }, settings: S, setTab, startGame, startDaily, startTutorial, undo, reviewSheet };
