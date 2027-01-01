@@ -1226,10 +1226,12 @@
     if (tab === 'play') { renderPlay(); renderTop(); }
   }
   async function netLeave() {
-    const net = NET; netTry++;
+    const net = NET, my = ++netTry, back = PLAY.net && PLAY.net.back;
     if (PF()) PF().abandon('online');
     netReset();
-    if (net) { try { await net.leave(); } catch (e) { /* gone already */ } }
+    if (net && back) { // still coming back after a reload: leave() gives the seat up only once the room is here
+      const off = net.on('change', s => { if (s.code) { off(); if (my === netTry) net.leave(); } });
+    } else if (net) { try { await net.leave(); } catch (e) { /* gone already */ } }
   }
   async function netResume() {
     let my = 0;
@@ -1241,9 +1243,8 @@
     try {
       const net = await netOpen();
       if (PLAY.net || PLAY.state) return; // something else was begun while it loaded
-      my = ++netTry; PLAY.net = { status: 'joining' };
+      my = ++netTry; PLAY.net = { status: 'joining', back: true };
       if (!(await net.resume())) gone();
-      else if (!PLAY.net) net.leave(); // cancelled while it was connecting: don't sit in the room unseen
     } catch (e) { gone(); }
   }
   // ?netlocal=1: the same online screens driven by online.js's createLocal room
